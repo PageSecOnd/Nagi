@@ -38,3 +38,10 @@ jobs:
           path: |
             build/Nagi-unsigned.ipa
             build/Nagi-unsigned.ipa.sha256
+      - name: Launch the tested app on iPhone and iPad
+        run: bash Scripts/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nagi-screenshots
+          if-no-files-found: error
+          path: build/screenshots/*.png

@@ -2,7 +2,7 @@
 
 iPhone / iPad 原生下载管理器。Swift 6、SwiftUI、SwiftData，最低系统 iOS / iPadOS 26.0，Bundle ID 为 `com.nonishiki.nagi`。默认简体中文，提供英文。
 
-**尚未经过 Xcode 编译验证。当前没有已验证的 IPA 或真机运行结果。** 仓库使用 project.yml 生成共享 Nagi Scheme。默认构建排除 Nagi/Bridge，不需要下载 aria2，也不需要开发者证书或特殊 Entitlements。
+**已在 [GitHub Actions](https://github.com/PageSecOnd/Nagi/actions/runs/52722271148) 使用 Xcode 26.6 完成模拟器测试和 arm64 真机 Release 构建，6 项 XCTest 通过，未签名 IPA 已通过结构检查。** 尚未在真机上重签安装。仓库使用 project.yml 生成共享 Nagi Scheme。默认构建排除 Nagi/Bridge，不需要下载 aria2，也不需要开发者证书或特殊 Entitlements。
 
 ## 构建与安装
 

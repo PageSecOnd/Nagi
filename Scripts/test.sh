@@ -21,6 +21,7 @@ for runtime in sorted(devices, reverse=True):
                 sys.exit()
 sys.exit("Install iOS 26+ Simulator")
 ')
+printf '%s\n' "$device" > build/test-device
 xcodebuild -project Nagi.xcodeproj -scheme Nagi -configuration Debug \
  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$PWD/build/simulator" \
  -parallel-testing-enabled NO -only-testing:NagiTests test
