@@ -23,7 +23,7 @@ app="$root/device/Build/Products/Release-iphoneos/Nagi.app"
 test -d "$app"
 plutil -lint "$app/Info.plist"
 test -x "$app/Nagi"
-grep -E 'libaria2\.a.*aria2api' build/Nagi-LinkMap.txt | head -1
+grep -m 1 -E 'libaria2\.a.*aria2api' build/Nagi-LinkMap.txt
 grep -F 'nagi_core_version' build/Nagi-LinkMap.txt
 LC_ALL=C grep -aqF '1.37.0-motrix.30' "$app/Nagi"
 mkdir "$work/Payload"

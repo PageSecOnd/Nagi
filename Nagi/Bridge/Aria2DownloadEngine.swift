@@ -24,6 +24,7 @@ final class Aria2DownloadEngine: DownloadEngine {
     func pause(_ token: UUID) { worker.pause(token) }
     func cancel(_ token: UUID) { worker.cancel(token) }
     func suspend() { worker.suspend() }
+    func terminate() { worker.terminate() }
 }
 
 // All mutable worker state, disk work and C calls are confined to queue.
@@ -167,6 +168,13 @@ private final class AriaWorker: @unchecked Sendable {
     }
 
     func suspend() { queue.async { [self] in stop(failed: false) } }
+
+    func terminate() {
+        queue.async { [self] in
+            stop(failed: false)
+            nagi_terminate()
+        }
+    }
 
     private func stop(failed: Bool) {
         let closeFailed = opened && nagi_close() != 0

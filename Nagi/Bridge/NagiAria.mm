@@ -116,9 +116,14 @@ int nagi_close() {
         } catch (...) { rc = -1; }
         try { aria2::sessionFinal(old); } catch (...) { rc = -1; }
     }
+    return rc;
+}
+
+// The process-wide platform outlives individual foreground sessions.
+void nagi_terminate() {
+    nagi_close();
     if (initialized) {
         initialized = false;
-        try { if (aria2::libraryDeinit() != 0) rc = -1; } catch (...) { rc = -1; }
+        try { aria2::libraryDeinit(); } catch (...) {}
     }
-    return rc;
 }

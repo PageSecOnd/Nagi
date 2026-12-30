@@ -42,7 +42,7 @@ grep -q '^#define ENABLE_BITTORRENT 1' config.h
 make -C lib -j4 V=0
 make -C src -j4 V=0 libaria2.la
 lib=src/.libs/libaria2.a
-xcrun lipo -verify_arch arm64 "$lib"
+xcrun lipo "$lib" -verify_arch arm64
 xcrun nm -u "$lib" > undefined.txt
 if grep -E ' _(fork|vfork|daemon|exec[a-z]*|posix_spawnp?|system|popen)$' undefined.txt; then exit 1; fi
 cp src/includes/aria2/aria2.h "$out/include/aria2/"

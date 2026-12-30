@@ -15,6 +15,10 @@ struct NagiApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func applicationWillTerminate(_ application: UIApplication) {
+        Library.shared.terminate()
+    }
+
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         guard identifier == URLSessionDownloadEngine.identifier else { completionHandler(); return }

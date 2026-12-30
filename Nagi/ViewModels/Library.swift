@@ -50,6 +50,12 @@ final class Library {
         pump()
     }
 
+    func terminate() {
+        active = false
+        save()
+        aria.terminate()
+    }
+
     func background() {
         active = false
         save()

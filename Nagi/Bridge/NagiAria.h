@@ -21,6 +21,7 @@ int nagi_step(void);
 int nagi_action(uint64_t gid, int action);
 NagiSnapshot nagi_read(uint64_t gid);
 int nagi_close(void);
+void nagi_terminate(void);
 
 #ifdef __cplusplus
 }
