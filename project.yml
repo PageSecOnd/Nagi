@@ -10,19 +10,23 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: 2
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: 5
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_STYLE: Automatic
 targets:
   Nagi:
     type: application
     platform: iOS
+    dependencies:
+      - target: NagiLive
+        embed: true
     sources:
       - path: Nagi
         excludes: [App/Info.plist]
     settings:
       base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) NAGI_ENABLE_LIVE_ACTIVITY"
         PRODUCT_BUNDLE_IDENTIFIER: com.nonishiki.nagi
         INFOPLIST_FILE: Nagi/App/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -34,6 +38,19 @@ targets:
         OTHER_LDFLAGS: "$(inherited) -laria2 -lsqlite3 -lc++ -lz -lxml2 -framework Security -framework CoreFoundation -framework SystemConfiguration"
         LD_GENERATE_MAP_FILE: YES
         LD_MAP_FILE_PATH: "$(SRCROOT)/build/Nagi-LinkMap.txt"
+  NagiLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget/ActivityWidget.swift
+      - path: Nagi/Models/Live.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nonishiki.nagi.live
+        INFOPLIST_FILE: Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
   NagiTests:
     type: bundle.unit-test
     platform: iOS

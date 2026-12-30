@@ -1,8 +1,13 @@
 name: Build Nagi
 on:
   workflow_dispatch:
+    inputs:
+      lite:
+        type: boolean
+        default: false
+        description: Build without Live Activity extension
   push:
-    branches: [main, feature/aria2-integration]
+    branches: [main, feature/nagi-0.5.0]
 permissions:
   contents: read
 concurrency:
@@ -11,6 +16,8 @@ concurrency:
 jobs:
   ios:
     runs-on: macos-26
+    env:
+      NAGI_ENABLE_LIVE_ACTIVITY: ${{ inputs.lite && '0' || '1' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -31,9 +38,9 @@ jobs:
         id: aria
         with:
           path: build/aria2-device
-          key: motrix30-iphoneos-arm64-release-${{ steps.sdk.outputs.id }}-${{ hashFiles('Scripts/build-aria2.sh', 'Scripts/prepare-aria.py') }}
+          key: motrix30-iphoneos-arm64-release-${{ steps.sdk.outputs.id }}-${{ hashFiles('Scripts/build-aria2.sh', 'Scripts/prepare-aria.py', 'Scripts/Diagnostics.inc') }}
       - run: bash Scripts/install-xcodegen.sh
-      - run: build/tools/xcodegen/bin/xcodegen generate
+      - run: bash Scripts/generate.sh
       - if: steps.aria.outputs.cache-hit != 'true'
         run: bash Scripts/build-aria2.sh
       - if: steps.aria.outputs.cache-hit != 'true'
@@ -44,17 +51,17 @@ jobs:
       - run: bash Scripts/build-ipa.sh --prepared
       - uses: actions/upload-artifact@v4
         with:
-          name: Nagi-0.2.0-unsigned
+          name: Nagi-0.5.0-unsigned
           if-no-files-found: error
           path: |
-            build/Nagi-0.2.0-unsigned.ipa
-            build/Nagi-0.2.0-unsigned.ipa.sha256
+            build/Nagi-0.5.0*-unsigned.ipa
+            build/Nagi-0.5.0*-unsigned.ipa.sha256
       - name: Collect corresponding source and upstream license
         run: |
           git archive --format=tar.gz -o build/Nagi-source.tar.gz HEAD
       - uses: actions/upload-artifact@v4
         with:
-          name: Nagi-0.2.0-source
+          name: Nagi-0.5.0-source
           if-no-files-found: error
           path: |
             build/Nagi-source.tar.gz

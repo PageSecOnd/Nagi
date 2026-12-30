@@ -143,6 +143,7 @@ struct SettingsView: View {
         Form {
             Section {
                 EnginePicker(selection: $library.engineChoice)
+                NavigationLink("backgroundSettings") { BackgroundSettings() }
                 NavigationLink("p2p") { P2PSettings() }
                 NavigationLink("ariaSettings") { AriaSettingsView() }
             } footer: { Text("autoHint") }

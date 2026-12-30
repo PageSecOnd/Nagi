@@ -9,7 +9,7 @@ echo "iOS SDK $sdk"
 gen=build/tools/xcodegen/bin/xcodegen
 if [[ "${1:-}" != --prepared ]]; then
   [[ -x "$gen" ]] || bash Scripts/install-xcodegen.sh
-  "$gen" generate
+  bash Scripts/generate.sh
   bash Scripts/build-aria2.sh
 fi
 (cd build/aria2-device && shasum -a 256 -c checksums)
@@ -28,7 +28,9 @@ grep -F 'nagi_core_version' build/Nagi-LinkMap.txt
 LC_ALL=C grep -aqF '1.37.0-motrix.30' "$app/Nagi"
 mkdir "$work/Payload"
 ditto --norsrc "$app" "$work/Payload/Nagi.app"
-ipa=Nagi-0.2.0-unsigned.ipa
+ipa=Nagi-0.5.0-unsigned.ipa
+if [[ "${NAGI_ENABLE_LIVE_ACTIVITY:-1}" == 0 ]]; then ipa=Nagi-0.5.0-lite-unsigned.ipa; fi
+grep -m 1 -F '_nagi_inspect' build/Nagi-LinkMap.txt
 (cd "$work" && /usr/bin/zip -qry "$ipa" Payload)
 python3 Scripts/verify-ipa.py "$work/$ipa"
 mv "$work/$ipa" "$root/$ipa"

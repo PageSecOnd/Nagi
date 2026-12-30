@@ -23,12 +23,21 @@ def verify(ipa):
     app = ipa.parent / "Payload/Nagi.app"
     meta = info(app)
     require(meta["CFBundleIdentifier"] == "com.nonishiki.nagi", "Wrong bundle ID")
-    require(meta["CFBundleShortVersionString"] == "0.2.0", "Wrong release version")
+    require(meta["CFBundleShortVersionString"] == "0.5.0", "Wrong release version")
     require(meta["CFBundleSupportedPlatforms"] == ["iPhoneOS"], "Wrong SDK")
     require(meta["CFBundleExecutable"] == "Nagi", "Wrong executable")
     require(set(meta["UIDeviceFamily"]) == {1, 2}, "Missing device family")
     require((app / "Assets.car").is_file(), "Missing asset catalog")
     binaries = {app / "Nagi"}
+    extensions = list(app.rglob("*.appex"))
+    require(len(extensions) == (0 if "-lite-" in ipa.name else 1), "Unexpected extension count")
+    for ext in extensions:
+        widget = info(ext)
+        require(widget["CFBundleIdentifier"] == "com.nonishiki.nagi.live", "Widget identifier")
+        require(widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension", "Widget type")
+        for field in ["CFBundleVersion","CFBundleShortVersionString","CFBundleSupportedPlatforms"]:
+            require(widget[field] == meta[field], field)
+        binaries.add(ext / widget["CFBundleExecutable"])
     for fw in app.rglob("*.framework"):
         binaries.add(fw / info(fw)["CFBundleExecutable"])
     binaries.update(app.rglob("*.dylib"))

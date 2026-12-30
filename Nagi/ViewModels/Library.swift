@@ -32,7 +32,7 @@ final class Library {
                     held.insert(item.id)
                     pause(item)
                 }
-            } else if held.contains(item.id) && item.phase == .paused && (!cellular || policy.cellularSeed || item.manifest == nil || item.received < item.total) {
+            } else if active && held.contains(item.id) && item.phase == .paused && (!cellular || policy.cellularSeed || item.manifest == nil || item.received < item.total) {
                 held.remove(item.id)
                 item.requeue()
             }
@@ -93,7 +93,7 @@ final class Library {
 
     func foreground() {
         active = true
-        pump()
+        networkChanged()
     }
 
     func terminate() {
@@ -102,10 +102,26 @@ final class Library {
         aria.terminate()
     }
 
+    func expire(_ ids: Set<UUID>,cancel: Bool) {
+        if cancel {
+            for item in items where ids.contains(item.id) && item.phase.occupiesSlot { pause(item) }
+        }
+        save()
+        if !active { background() }
+    }
+
     func background() {
         active = false
         UIApplication.shared.isIdleTimerDisabled = false
         save()
+        let granted = items.contains { Continuation.shared.permits($0) }
+        if granted {
+            for item in items where item.engine == .aria2 && item.phase.occupiesSlot && !Continuation.shared.permits(item) {
+                held.insert(item.id)
+                pause(item)
+            }
+            return
+        }
         guard !suspending else { return }
         suspending = true
         lease = UIApplication.shared.beginBackgroundTask(withName: "Save aria2 progress") { [weak self] in
@@ -198,6 +214,7 @@ final class Library {
         guard !torrent.chosen.isEmpty, item.phase == .choosing else { return }
         item.record(torrent)
         item.phase = .queued
+        Continuation.shared.request(item)
         pump()
     }
 
@@ -211,12 +228,16 @@ final class Library {
         }
         db?.context.insert(item)
         items.append(item)
+        Continuation.shared.request(item)
         pump()
     }
 
     private func pump() {
         guard !loading, startupError == nil, save() else { return }
-        defer { UIApplication.shared.isIdleTimerDisabled = active && policy.awake && items.contains { $0.phase.occupiesSlot } }
+        defer {
+            Continuation.shared.refresh(self,force:true)
+            if !active && !suspending && items.contains(where:{ $0.engine == .aria2 && $0.phase.occupiesSlot && !Continuation.shared.permits($0) }) { background() }
+            UIApplication.shared.isIdleTimerDisabled = active && policy.awake && items.contains { $0.phase.occupiesSlot } }
         guard permitted else { return }
         // Publishing a recovered file does not occupy a network slot.
         for item in items where item.phase == .queued {
@@ -254,7 +275,7 @@ final class Library {
         save()
     }
 
-    func retry(_ item: Download) { item.requeue(); pump() }
+    func retry(_ item: Download) { item.requeue(); Continuation.shared.request(item); pump() }
 
     func cancel(_ item: Download) {
         guard item.phase != .completed else { return }
@@ -285,6 +306,7 @@ final class Library {
     }
 
     private func handle(_ event: EngineEvent) {
+        defer { Continuation.shared.refresh(self) }
         switch event {
         case let .swarm(id,snap):
             guard let item = current(id) else { return }
@@ -359,6 +381,12 @@ final class Library {
             finish(item, suggested: name)
         case let .failed(id, reason, resume):
             guard let item = current(id) else { return }
+            if UserDefaults.standard.bool(forKey:"failureNotify") {
+                let note = UNMutableNotificationContent()
+                note.title = tr("failed")
+                note.body = "Nagi"
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id.uuidString,content:note,trigger:nil),withCompletionHandler:nil)
+            }
             item.issue = reason
             item.resumeData = resume
             item.phase = .failed
