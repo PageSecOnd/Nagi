@@ -3,7 +3,11 @@ import Foundation
 enum EngineEvent: Sendable {
     case progress(UUID, Int64, Int64)
     case ready(UUID, String?)
-    case directoryReady(UUID, URL)
+    case ariaProgress(UUID, Int64, Int64, Int64)
+    case checkpoint(UUID)
+    case pauseRejected(UUID)
+    case ariaStopped
+    case ariaError(String)
     case failed(UUID, String, Data?)
     case paused(UUID, Data?)
     case drained

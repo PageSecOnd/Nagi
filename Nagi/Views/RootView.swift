@@ -50,9 +50,9 @@ struct RootView: View {
             }
         }
         .quickLookPreview($preview)
-        .sheet(isPresented: $adding) { AddView { url in
+        .sheet(isPresented: $adding) { AddView(choice: library.engineChoice) { url, choice in
             selected = .transfers
-            library.add(url)
+            library.add(url, choice: choice)
         } }
         .alert("problem", isPresented: Binding(get: { library.message != nil },
                                              set: { if !$0 { library.message = nil } })) {
@@ -87,7 +87,8 @@ struct RootView: View {
 }
 
 struct AddView: View {
-    let submit: (URL) -> Void
+    @State var choice: EngineChoice
+    let submit: (URL, EngineChoice) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @FocusState private var focused: Bool
@@ -106,8 +107,11 @@ struct AddView: View {
                     else if Links.parse(input)?.scheme?.lowercased() == "http" { Text("insecure") }
                     else { Text("privacy") }
                 }
+                Section {
+                    EnginePicker(selection: $choice)
+                } footer: { Text("autoHint") }
                 Button {
-                    if let url = Links.parse(input) { submit(url); dismiss() }
+                    if let url = Links.parse(input) { submit(url, choice); dismiss() }
                 } label: { Label("start", systemImage: "arrow.down").frame(maxWidth: .infinity) }
                     .buttonStyle(.glassProminent).disabled(Links.parse(input) == nil)
                     .listRowBackground(Color.clear).accessibilityIdentifier("startDownload")
@@ -116,7 +120,7 @@ struct AddView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("close") { dismiss() } } }
             .onAppear { focused = true }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }
 
@@ -125,6 +129,10 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var library = library
         Form {
+            Section {
+                EnginePicker(selection: $library.engineChoice)
+                NavigationLink("ariaSettings") { AriaSettingsView() }
+            } footer: { Text("autoHint") }
             Section {
                 Stepper(value: $library.limit, in: 1...8) {
                     LabeledContent("concurrency", value: String(library.limit))
@@ -136,8 +144,7 @@ struct SettingsView: View {
             } footer: { Text("background") }
             Section {
                 LabeledContent("folder", value: "Documents/Downloads")
-                LabeledContent("engine", value: "URLSession")
-                LabeledContent("version", value: "0.1.0")
+                LabeledContent("version", value: "0.2.0")
             } footer: { Text("privacy") }
         }
     }

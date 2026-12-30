@@ -70,7 +70,8 @@ struct TransferRow: View {
                 if !typeSize.isAccessibilitySize { FileGlyph(name: item.name) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name).font(.headline).lineLimit(2).truncationMode(.middle)
-                    Text(item.source.host ?? "").lineLimit(1).font(.caption).foregroundStyle(.secondary)
+                    Text(item.engine.title + " · " + (item.source.host ?? ""))
+                        .lineLimit(1).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 control.labelStyle(.iconOnly).buttonStyle(.glass)

@@ -19,6 +19,11 @@ final class Download {
     var received: Int64
     var total: Int64
     var state: String
+    // Optional addition for lightweight migration of the 0.1 store.
+    var engineRaw: String?
+    var engine: EngineChoice {
+        engineRaw == EngineChoice.aria2.rawValue ? .aria2 : .urlSession
+    }
     var issue: String?
     @Attribute(.externalStorage) var resumeData: Data?
 
@@ -27,7 +32,8 @@ final class Download {
         set { state = newValue.rawValue }
     }
 
-    init(_ url: URL) {
+    init(_ url: URL, engine: EngineChoice = .urlSession) {
+        engineRaw = engine.rawValue
         id = UUID()
         attempt = UUID()
         source = url
@@ -40,15 +46,19 @@ final class Download {
 
     func requeue() {
         guard phase.canRetry else { return }
-        if resumeData == nil { received = 0; total = -1 }
+        if phase == .cancelled || (engine == .urlSession && resumeData == nil) {
+            received = 0
+            total = -1
+        }
         issue = nil
         phase = .queued
     }
 }
 
 enum Scheduler {
-    static func next(_ items: [Download], limit: Int) -> [Download] {
+    static func next(_ items: [Download], limit: Int, allowAria: Bool = true) -> [Download] {
         let occupied = items.filter { $0.phase.occupiesSlot }.count
-        return Array(items.filter { $0.phase == .queued }.prefix(max(0, limit - occupied)))
+        return Array(items.filter { $0.phase == .queued && (allowAria || $0.engine != .aria2) }
+            .prefix(max(0, limit - occupied)))
     }
 }

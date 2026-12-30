@@ -23,6 +23,7 @@ def verify(ipa):
     app = ipa.parent / "Payload/Nagi.app"
     meta = info(app)
     require(meta["CFBundleIdentifier"] == "com.nonishiki.nagi", "Wrong bundle ID")
+    require(meta["CFBundleShortVersionString"] == "0.2.0", "Wrong release version")
     require(meta["CFBundleSupportedPlatforms"] == ["iPhoneOS"], "Wrong SDK")
     require(meta["CFBundleExecutable"] == "Nagi", "Wrong executable")
     require(set(meta["UIDeviceFamily"]) == {1, 2}, "Missing device family")

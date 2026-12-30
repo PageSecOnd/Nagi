@@ -2,9 +2,14 @@ import SwiftUI
 
 @main
 struct NagiApp: App {
+    @Environment(\.scenePhase) private var phase
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     var body: some Scene {
         WindowGroup { RootView().environment(Library.shared) }
+            .onChange(of: phase, initial: true) { _, value in
+                if value == .active { Library.shared.foreground() }
+                if value == .background { Library.shared.background() }
+            }
     }
 }
 

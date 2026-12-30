@@ -5,6 +5,19 @@ import UserNotifications
 final class Library {
     static let shared = Library()
     private let engine = URLSessionDownloadEngine()
+    private let aria = Aria2DownloadEngine()
+    private var active = false
+    private var suspending = false
+    private var lease: UIBackgroundTaskIdentifier = .invalid
+    var engineChoice = EngineChoice(rawValue: UserDefaults.standard.string(forKey: "engineChoice") ?? "") ?? .automatic {
+        didSet { UserDefaults.standard.set(engineChoice.rawValue, forKey: "engineChoice") }
+    }
+    var options = AriaOptions.load() {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(options.validated), forKey: "ariaOptions")
+            aria.configure(options, slots: limit)
+        }
+    }
     private var db: History?
     private(set) var items: [Download] = []
     private(set) var files: [URL] = []
@@ -14,7 +27,11 @@ final class Library {
     var message: String?
     var backgroundCompletion: (() -> Void)?
     var limit = max(1, min(8, UserDefaults.standard.object(forKey: "limit") as? Int ?? 3)) {
-        didSet { UserDefaults.standard.set(limit, forKey: "limit"); pump() }
+        didSet {
+            UserDefaults.standard.set(limit, forKey: "limit")
+            aria.configure(options, slots: limit)
+            pump()
+        }
     }
     var notifications = UserDefaults.standard.bool(forKey: "notify") {
         didSet { UserDefaults.standard.set(notifications, forKey: "notify") }
@@ -22,7 +39,37 @@ final class Library {
 
     private init() {
         engine.onEvent = { [weak self] in self?.handle($0) }
+        aria.onEvent = { [weak self] in self?.handle($0) }
+        aria.configure(options, slots: limit)
+        active = UIApplication.shared.applicationState == .active
         Task { await restore() }
+    }
+
+    func foreground() {
+        active = true
+        pump()
+    }
+
+    func background() {
+        active = false
+        save()
+        guard !suspending else { return }
+        suspending = true
+        lease = UIApplication.shared.beginBackgroundTask(withName: "Save aria2 progress") { [weak self] in
+            Task { @MainActor in self?.endLease() }
+        }
+        aria.suspend()
+    }
+
+    private func endLease() {
+        guard lease != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(lease)
+        lease = .invalid
+    }
+
+    private func backend(_ item: Download) -> any DownloadEngine {
+        if item.engine == .aria2 { return aria }
+        return engine
     }
 
     func restore() async {
@@ -33,7 +80,9 @@ final class Library {
             let history = try History()
             items = try history.load()
             db = history
-            let active = await engine.reconnect(Set(items.filter { $0.phase.occupiesSlot }.map(\.attempt)))
+            let active = await engine.reconnect(Set(items.filter {
+                $0.engine == .urlSession && $0.phase.occupiesSlot
+            }.map(\.attempt)))
             for item in items where item.phase.occupiesSlot {
                 if FileManager.default.fileExists(atPath: Files.incoming(item.attempt).path) {
                     finish(item, suggested: nil)
@@ -62,8 +111,8 @@ final class Library {
         catch { message = error.localizedDescription; return false }
     }
 
-    func add(_ url: URL) {
-        let item = Download(url)
+    func add(_ url: URL, choice: EngineChoice) {
+        let item = Download(url, engine: choice.resolved(foreground: active))
         db?.context.insert(item)
         items.append(item)
         pump()
@@ -77,13 +126,13 @@ final class Library {
                 finish(item, suggested: nil)
             }
         }
-        for item in Scheduler.next(items, limit: limit) {
-            item.attempt = UUID()
+        for item in Scheduler.next(items, limit: limit, allowAria: active && !suspending) {
+            if item.engine == .urlSession { item.attempt = UUID() }
             item.phase = .running
             if !save() { item.phase = .queued; return }
             meters[item.id] = Meter(bytes: item.received, time: ProcessInfo.processInfo.systemUptime)
             do {
-                try engine.start(item.attempt, source: item.source, resumeData: item.resumeData)
+                try backend(item).start(item.attempt, source: item.source, resumeData: item.resumeData)
                 item.resumeData = nil
             } catch {
                 item.phase = .failed
@@ -98,7 +147,7 @@ final class Library {
         else if item.phase == .running {
             item.phase = .pausing
             save()
-            engine.pause(item.attempt)
+            backend(item).pause(item.attempt)
         }
         save()
     }
@@ -110,8 +159,9 @@ final class Library {
         item.phase = .cancelled
         item.resumeData = nil
         item.issue = nil
-        engine.cancel(item.attempt)
+        backend(item).cancel(item.attempt)
         try? FileManager.default.removeItem(at: Files.incoming(item.attempt))
+        item.attempt = UUID()
         meters[item.id] = nil
         pump()
     }
@@ -129,8 +179,29 @@ final class Library {
 
     private func handle(_ event: EngineEvent) {
         switch event {
-        case .directoryReady:
-            return // Background URLSession only produces individual files.
+        case let .ariaProgress(id, count, total, speed):
+            guard let item = current(id) else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            meters[item.id] = Meter(bytes: count, time: now, rate: Double(max(0, speed)))
+            item.received = count
+            item.total = total
+            if now - lastFlush > 3 { save(); lastFlush = now }
+            return
+        case let .checkpoint(id):
+            guard let item = current(id) else { return }
+            item.phase = item.phase == .pausing ? .paused : .queued
+            meters[item.id] = nil
+        case .ariaStopped:
+            suspending = false
+            save()
+            endLease()
+        case let .ariaError(reason):
+            message = reason
+            return
+        case let .pauseRejected(id):
+            guard let item = current(id) else { return }
+            item.phase = .running
+            message = tr("pauseFailed")
         case let .progress(id, count, total):
             guard let item = current(id) else { return }
             let now = ProcessInfo.processInfo.systemUptime

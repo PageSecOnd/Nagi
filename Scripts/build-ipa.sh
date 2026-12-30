@@ -7,8 +7,12 @@ sdk=$(xcrun --sdk iphoneos --show-sdk-version)
 echo "iOS SDK $sdk"
 [[ "${sdk%%.*}" -ge 26 ]]
 gen=build/tools/xcodegen/bin/xcodegen
-[[ -x "$gen" ]] || bash Scripts/install-xcodegen.sh
-"$gen" generate
+if [[ "${1:-}" != --prepared ]]; then
+  [[ -x "$gen" ]] || bash Scripts/install-xcodegen.sh
+  "$gen" generate
+  bash Scripts/build-aria2.sh
+fi
+(cd build/aria2-device && shasum -a 256 -c checksums)
 root="$PWD/build"
 work=$(mktemp -d "$root/package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -19,9 +23,12 @@ app="$root/device/Build/Products/Release-iphoneos/Nagi.app"
 test -d "$app"
 plutil -lint "$app/Info.plist"
 test -x "$app/Nagi"
+grep -E 'libaria2\.a.*aria2api' build/Nagi-LinkMap.txt | head -1
+grep -F 'nagi_core_version' build/Nagi-LinkMap.txt
+LC_ALL=C grep -aqF '1.37.0-motrix.30' "$app/Nagi"
 mkdir "$work/Payload"
 ditto --norsrc "$app" "$work/Payload/Nagi.app"
-ipa=Nagi-unsigned.ipa
+ipa=Nagi-0.2.0-unsigned.ipa
 (cd "$work" && /usr/bin/zip -qry "$ipa" Payload)
 python3 Scripts/verify-ipa.py "$work/$ipa"
 mv "$work/$ipa" "$root/$ipa"

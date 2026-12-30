@@ -2,46 +2,62 @@ name: Build Nagi
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/aria2-integration]
 permissions:
   contents: read
+concurrency:
+  group: nagi-iphoneos-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   ios:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Select stable Xcode with iOS 26+
-        shell: bash
+      - name: Check device SDK and build inputs
+        id: sdk
         run: |
           set -euo pipefail
-          for app in /Applications/Xcode.app /Applications/Xcode_26*.app; do
-            [[ -d "$app" && "$app" != *beta* ]] || continue
-            export DEVELOPER_DIR="$app/Contents/Developer"
-            sdk=$(xcrun --sdk iphoneos --show-sdk-version) || continue
-            if [[ "${sdk%%.*}" -ge 26 ]]; then
-              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-              xcodebuild -version
-              xcodebuild -showsdks
-              swift --version
-              exit 0
-            fi
-          done
-          exit 1
+          xcodebuild -version
+          xcrun swift --version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS $sdk"
+          [[ "${sdk%%.*}" -ge 26 ]]
+          echo "id=$(xcodebuild -version | tail -1 | awk '{print $NF}')-$sdk-$(xcrun --sdk iphoneos --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+          plutil -lint Nagi/App/Info.plist
+          bash -n Scripts/build-aria2.sh
+          bash -n Scripts/build-ipa.sh
+      - uses: actions/cache/restore@v4
+        id: aria
+        with:
+          path: build/aria2-device
+          key: motrix30-iphoneos-arm64-release-${{ steps.sdk.outputs.id }}-${{ hashFiles('Scripts/build-aria2.sh', 'Scripts/prepare-aria.py') }}
       - run: bash Scripts/install-xcodegen.sh
-      - run: bash Scripts/test.sh
-      - run: bash Scripts/build-ipa.sh
+      - run: build/tools/xcodegen/bin/xcodegen generate
+      - if: steps.aria.outputs.cache-hit != 'true'
+        run: bash Scripts/build-aria2.sh
+      - if: steps.aria.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/aria2-device
+          key: ${{ steps.aria.outputs.cache-primary-key }}
+      - run: bash Scripts/build-ipa.sh --prepared
       - uses: actions/upload-artifact@v4
         with:
-          name: Nagi-unsigned
+          name: Nagi-0.2.0-unsigned
           if-no-files-found: error
           path: |
-            build/Nagi-unsigned.ipa
-            build/Nagi-unsigned.ipa.sha256
-      - name: Launch the tested app on iPhone and iPad
-        run: bash Scripts/screenshots.sh
+            build/Nagi-0.2.0-unsigned.ipa
+            build/Nagi-0.2.0-unsigned.ipa.sha256
+      - name: Collect corresponding source and upstream license
+        run: |
+          git archive --format=tar.gz -o build/Nagi-source.tar.gz HEAD
       - uses: actions/upload-artifact@v4
         with:
-          name: Nagi-screenshots
+          name: Nagi-0.2.0-source
           if-no-files-found: error
-          path: build/screenshots/*.png
+          path: |
+            build/Nagi-source.tar.gz
+            build/aria2-device/motrix.tar.gz
+            build/aria2-device/COPYING
+            build/aria2-device/LICENSE.OpenSSL

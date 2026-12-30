@@ -5,20 +5,22 @@ extern "C" {
 #endif
 
 typedef struct {
-    int state;
+    int state; /* -1 failed, 0 active/waiting, 1 paused, 2 complete, 3 removed */
     int error;
     int64_t received;
     int64_t total;
-    uint64_t next;
+    int speed;
 } NagiSnapshot;
 
-int nagi_open(const char *root, int dht);
-uint64_t nagi_add(const char *uri, int torrent, const char *folder,
-                  const char *trackers, const char *files, int down, int up, int splits);
+const char *nagi_core_version(void);
+int nagi_open(const char *root);
+int nagi_limits(int slots, int64_t down, int64_t up);
+uint64_t nagi_add(const char *uri, const char *folder, const char *agent,
+                  int connections, int splits, int minMiB, int retries, int waitSeconds);
 int nagi_step(void);
 int nagi_action(uint64_t gid, int action);
 NagiSnapshot nagi_read(uint64_t gid);
-void nagi_close(void);
+int nagi_close(void);
 
 #ifdef __cplusplus
 }
