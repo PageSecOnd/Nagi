@@ -1,6 +1,7 @@
 #include "NagiAria.h"
 #include <aria2/aria2.h>
 #include <memory>
+#include <cstring>
 #include <string>
 
 // The Swift worker exclusively owns this session on a serial dispatch queue.
@@ -10,7 +11,7 @@ aria2::Session *session = nullptr;
 bool initialized = false;
 }
 
-int nagi_open(const char *root) {
+int nagi_open(const char *root, int dht4, int dht6) {
     try {
         if (session) return 0;
         if (!initialized) {
@@ -22,7 +23,9 @@ int nagi_open(const char *root) {
         config.useSignalHandler = false;
         session = aria2::sessionNew({
             {"dir", root}, {"no-conf", "true"}, {"enable-rpc", "false"},
-            {"enable-dht", "false"}, {"enable-dht6", "false"},
+            {"enable-dht", dht4 ? "true":"false"}, {"enable-dht6", dht6 ? "true":"false"},
+            {"dht-file-path",std::string(root)+"/dht.dat"},{"dht-file-path6",std::string(root)+"/dht6.dat"},
+            {"bt-enable-lpd","false"},
             {"check-certificate", "true"}, {"min-tls-version", "TLSv1.2"},
             {"file-allocation", "none"}, {"auto-save-interval", "5"},
             {"follow-torrent", "false"}, {"disk-cache", "0"},
@@ -66,11 +69,16 @@ uint64_t nagi_add(const char *uri, const char *folder, const char *agent,
     } catch (...) { return 0; }
 }
 
-uint64_t nagi_bt(const char *source, const char *folder, const char *selection, int mode) {
+uint64_t nagi_bt(const char *source, const char *folder, const char *selection, int mode, const char *extra, const char *exclude, int pex, int peers, int seed, int duration, int ratio) {
     if (!session) return 0;
     try {
         aria2::A2Gid id = 0;
-        aria2::KeyVals opts = {{"dir",folder},{"seed-time","0"},{"check-integrity","true"}};
+        aria2::KeyVals opts = {{"dir",folder},{"check-integrity","true"},
+            {"enable-peer-exchange",pex ? "true":"false"},{"bt-max-peers",std::to_string(peers)},
+            {"seed-ratio",seed == 1 ? std::to_string(ratio) : "0"}};
+        if (seed == 0 || seed == 2) opts.emplace_back("seed-time",seed == 0 ? "0" : std::to_string(duration));
+        if (*extra) opts.emplace_back("bt-tracker",extra);
+        if (*exclude) opts.emplace_back("bt-exclude-tracker",exclude);
         if (mode == 1) {
             opts.emplace_back("bt-metadata-only","true");
             opts.emplace_back("bt-save-metadata","true");
@@ -142,4 +150,30 @@ void nagi_terminate() {
         initialized = false;
         try { aria2::libraryDeinit(); } catch (...) {}
     }
+}
+
+extern "C" char *nagi_inspect(aria2::Session*, uint64_t, bool);
+char *nagi_details(uint64_t gid, int detail) {
+    try {
+        if (!session) return nullptr;
+        std::unique_ptr<aria2::DownloadHandle, decltype(&aria2::deleteDownloadHandle)>
+            h(aria2::getDownloadHandle(session,gid),aria2::deleteDownloadHandle);
+        if (!h) return nullptr;
+        std::unique_ptr<char,decltype(&free)> raw(nagi_inspect(session,gid,detail),free);
+        if (!raw) return nullptr;
+        std::string result(raw.get());
+        result += "S\t"+std::to_string(h->getUploadLength())+"\t"+std::to_string(h->getUploadSpeed())+"\t"+std::to_string(h->getConnections())+"\n";
+        if (detail) {
+            auto bits=h->getBitfield();
+            result += "B\t";
+            for (unsigned char c:bits) {
+                result += "0123456789abcdef"[c>>4];
+                result += "0123456789abcdef"[c&15];
+            }
+            result += "\n";
+            for (const auto &f:h->getFiles())
+                result += "F\t"+std::to_string(f.index)+"\t"+std::to_string(f.completedLength)+"\n";
+        }
+        return strdup(result.c_str());
+    } catch (...) { return nullptr; }
 }

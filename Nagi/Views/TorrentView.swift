@@ -35,7 +35,21 @@ struct TorrentView: View {
                     if let date = torrent.date { Text(date,style:.date) }
                     ForEach(torrent.trackers.flatMap { $0 },id:\.self) { Text(URL(string:$0)?.host ?? "—") }
                 } header: { Text("aria2 · BitTorrent v1") }
+                NavigationLink("diagnostics") { Diagnostics(item:item,torrent:torrent) }
                 if choosing {
+                    Picker("seedPolicy",selection:$torrent.seed) {
+                        Text("defaultPolicy").tag(String?.none)
+                        ForEach(Policy.seeds,id:\.self) { Text(tr($0)).tag(Optional($0)) }
+                    }
+                    if !torrent.locked {
+                        Toggle("appendGlobal",isOn:$torrent.global)
+                        NavigationLink("trackers") { TrackerEditor(list:$torrent.extras) }
+                        ForEach(torrent.trackers.flatMap { $0 },id:\.self) { s in
+                            Toggle(URL(string:s)?.host ?? "—",isOn:Binding(get:{ !torrent.disabled.contains(s) },set:{ on in
+                                if on { torrent.disabled.removeAll { $0 == s } } else { torrent.disabled.append(s) }
+                            }))
+                        }
+                    }
                     Section {
                         Menu("selection") {
                             Button("all") { selected = Set(torrent.files.map(\.id)) }
@@ -58,6 +72,7 @@ struct TorrentView: View {
                     Button("delete",role:.destructive) { confirm = true }
                 }
                 Toggle("sortSize",isOn:$sizeOrder)
+                let grouped = self.grouped
                 ForEach(groups,id:\.self) { dir in
                     let members = grouped[dir] ?? []
                     Section {
@@ -89,7 +104,8 @@ struct TorrentView: View {
                     catch { library.message = error.localizedDescription }
                 }
             }
-            .onAppear { selected = Set(torrent.chosen) }
+            .onAppear { selected = Set(torrent.chosen); library.inspect(item.attempt,true) }
+            .onDisappear { library.inspect(item.attempt,false) }
             .navigationTitle(torrent.name)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("close") { dismiss() } }
@@ -114,6 +130,9 @@ struct TorrentView: View {
             VStack(alignment:.leading) {
                 Text(url.lastPathComponent)
                 Text(Metrics.size(file.size)).font(.caption)
+                if let bytes = library.snapshots[item.attempt]?.files[file.id], file.size > 0 {
+                    ProgressView(value:Double(bytes)/Double(file.size))
+                }
             }
             Spacer()
             if choosing {

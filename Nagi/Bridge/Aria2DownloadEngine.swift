@@ -21,6 +21,7 @@ final class Aria2DownloadEngine: DownloadEngine {
         worker.start(token, source.absoluteString, options, slots)
     }
 
+    func inspect(_ id: UUID, _ enabled: Bool) { worker.inspect(id,enabled) }
     func startBT(_ token: UUID, _ url: URL, _ torrent: Torrent) {
         worker.start(token,url.absoluteString,options,slots,torrent)
     }
@@ -48,6 +49,15 @@ private final class AriaWorker: @unchecked Sendable {
     private var jobs: [UUID: Job] = [:]
     private var opened = false
     private var scheduled = false
+    private var inspecting = Set<UUID>()
+    private var geo = [String:[String]]()
+    private var epoch = 0.0
+    private var last = [UUID:TimeInterval]()
+    func inspect(_ id: UUID,_ enabled: Bool) {
+        queue.async { [self] in
+            if enabled { inspecting.insert(id) } else { inspecting.remove(id); geo.removeAll() }
+        }
+    }
 
     init(send: @escaping @MainActor @Sendable (EngineEvent) -> Void) { self.send = send }
 
@@ -58,7 +68,7 @@ private final class AriaWorker: @unchecked Sendable {
     private func directory(_ token: UUID) -> URL { root.appendingPathComponent(token.uuidString) }
 
     private func limits(_ opt: AriaOptions, _ slots: Int) -> Bool {
-        nagi_limits(Int32(slots), Int64(opt.downKiB) * 1024, Int64(opt.upKiB) * 1024) == 0
+        nagi_limits(Int32(min(8, slots + jobs.values.filter { $0.bt != nil }.count)), Int64(opt.downKiB) * 1024, Int64(opt.upKiB) * 1024) == 0
     }
 
     func configure(_ opt: AriaOptions, slots: Int) {
@@ -72,8 +82,9 @@ private final class AriaWorker: @unchecked Sendable {
             let folder = directory(token)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let policy = Policy.load()
                 if !opened {
-                    guard nagi_open(root.path) == 0 else {
+                    guard nagi_open(root.path,policy.dht4 ? 1 : 0,policy.dht6 ? 1 : 0) == 0 else {
                         emit(.failed(token, "aria2.sessionNew", nil))
                         return
                     }
@@ -95,7 +106,11 @@ private final class AriaWorker: @unchecked Sendable {
                         let dir = t.metadata ? Torrent.root(token) : Torrent.storage(token)
                         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                         let source = t.metadata ? url : Torrent.root(token).appendingPathComponent("source.torrent").path
-                        gid = nagi_bt(source,dir.path,t.chosen.map { String($0) }.joined(separator:","),t.metadata ? 1 : 0)
+                        let extras = t.locked || t.metadata ? [] : Policy.parse((t.extras + (t.global ? policy.trackers : [])).joined(separator:" "))
+                        let seed = Policy.seeds.firstIndex(of:t.seed ?? policy.seed) ?? 0
+                        gid = nagi_bt(source,dir.path,t.chosen.map { String($0) }.joined(separator:","),t.metadata ? 1 : 0,
+                            extras.joined(separator:","), t.locked ? "" : t.disabled.joined(separator:","),
+                            !t.locked && policy.pex ? 1 : 0,Int32(policy.peers),Int32(seed),Int32(policy.minutes),Int32(policy.ratio))
                     } else {
                         gid = nagi_add(url, folder.path, opt.agent, Int32(opt.connections),
                                        Int32(opt.splits), Int32(opt.minMiB),
@@ -161,6 +176,17 @@ private final class AriaWorker: @unchecked Sendable {
                     emit(.failed(token,URLError(.timedOut).localizedDescription,nil))
                     continue
                 }
+                if job.bt?.metadata == false && state.state == 0 && now - (last[token] ?? 0) > 1.5 {
+                    last[token] = now
+                    let value = UserDefaults.standard.double(forKey:"geoEpoch")
+                    if epoch != value { geo.removeAll(); epoch = value }
+                    if let raw = nagi_details(job.gid,inspecting.contains(token) ? 1 : 0) {
+                        let snap = Swarm(String(cString:raw),cache:&geo)
+                        free(raw)
+                        emit(.swarm(token,snap))
+                    }
+                }
+                if state.state != 0 { last[token] = nil }
                 switch state.state {
                 case 0:
                     if now - job.lastUpdate >= 0.4 {

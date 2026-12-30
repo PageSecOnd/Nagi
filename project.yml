@@ -31,7 +31,7 @@ targets:
         CLANG_CXX_LANGUAGE_STANDARD: c++17
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/build/aria2-device/include"
         LIBRARY_SEARCH_PATHS: "$(inherited) $(SRCROOT)/build/aria2-device"
-        OTHER_LDFLAGS: "$(inherited) -laria2 -lc++ -lz -lxml2 -framework Security -framework CoreFoundation -framework SystemConfiguration"
+        OTHER_LDFLAGS: "$(inherited) -laria2 -lsqlite3 -lc++ -lz -lxml2 -framework Security -framework CoreFoundation -framework SystemConfiguration"
         LD_GENERATE_MAP_FILE: YES
         LD_MAP_FILE_PATH: "$(SRCROOT)/build/Nagi-LinkMap.txt"
   NagiTests:

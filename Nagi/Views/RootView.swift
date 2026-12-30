@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import QuickLook
 
 enum Page: String, CaseIterable, Identifiable {
@@ -142,6 +143,7 @@ struct SettingsView: View {
         Form {
             Section {
                 EnginePicker(selection: $library.engineChoice)
+                NavigationLink("p2p") { P2PSettings() }
                 NavigationLink("ariaSettings") { AriaSettingsView() }
             } footer: { Text("autoHint") }
             Section {

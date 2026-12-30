@@ -56,7 +56,7 @@ struct TransferRow: View {
     @Binding var preview: URL?
 
     @ViewBuilder private var control: some View {
-        if item.phase == .running || item.phase == .queued {
+        if item.phase == .running || item.phase == .seeding || item.phase == .queued {
             Button("pause", systemImage: "pause.fill") { library.pause(item) }
         } else if item.phase.canRetry {
             Button(tr(item.phase == .paused ? "resume" : "retry"), systemImage: "play.fill") { library.retry(item) }
@@ -91,7 +91,7 @@ struct TransferRow: View {
                 } else if item.phase == .running { ProgressView().controlSize(.small) }
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
                 layout {
-                    Text(tr(item.phase.rawValue)).foregroundStyle(.tint)
+                    Text(tr(library.snapshots[item.attempt]?.state == 1 && item.phase == .running ? "checking" : item.phase.rawValue)).foregroundStyle(.tint)
                     Spacer(minLength: 0)
                     Text(Metrics.size(item.received) + " / " + Metrics.size(item.total))
                 }

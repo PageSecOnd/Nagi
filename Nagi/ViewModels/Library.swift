@@ -1,9 +1,44 @@
 import SwiftUI
+import Network
 import UserNotifications
 
 @MainActor @Observable
 final class Library {
     static let shared = Library()
+    var policy = Policy.load() {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(policy),forKey:"p2p")
+            networkChanged()
+        }
+    }
+    private let monitor = NWPathMonitor()
+    var cellular = false
+    var constrained = false
+    var online = true
+    var wifi = false
+    var snapshots = [UUID:Swarm]()
+    var samples = [UUID:[Sample]]()
+    private var held = Set<UUID>()
+    var permitted: Bool { online && (!cellular || policy.cellular) && (!constrained || policy.constrained) }
+    func inspect(_ id: UUID,_ enabled: Bool) {
+        aria.inspect(id,enabled)
+        if !enabled { snapshots[id] = nil }
+    }
+    func networkChanged() {
+        guard !loading else { return }
+        for item in items {
+            if !permitted || (cellular && !policy.cellularSeed && item.phase == .seeding) {
+                if item.phase == .running || item.phase == .seeding {
+                    held.insert(item.id)
+                    pause(item)
+                }
+            } else if held.contains(item.id) && item.phase == .paused && (!cellular || policy.cellularSeed || item.manifest == nil || item.received < item.total) {
+                held.remove(item.id)
+                item.requeue()
+            }
+        }
+        pump()
+    }
     private let engine = URLSessionDownloadEngine()
     private let aria = Aria2DownloadEngine()
     private var active = false
@@ -42,6 +77,17 @@ final class Library {
         aria.onEvent = { [weak self] in self?.handle($0) }
         aria.configure(options, slots: limit)
         active = UIApplication.shared.applicationState == .active
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self else { return }
+                self.cellular = path.usesInterfaceType(.cellular)
+                self.wifi = path.usesInterfaceType(.wifi)
+                self.online = path.status == .satisfied
+                self.constrained = path.isConstrained
+                self.networkChanged()
+            }
+        }
+        monitor.start(queue:DispatchQueue(label:"nagi.path"))
         Task { await restore() }
     }
 
@@ -58,6 +104,7 @@ final class Library {
 
     func background() {
         active = false
+        UIApplication.shared.isIdleTimerDisabled = false
         save()
         guard !suspending else { return }
         suspending = true
@@ -169,13 +216,15 @@ final class Library {
 
     private func pump() {
         guard !loading, startupError == nil, save() else { return }
+        defer { UIApplication.shared.isIdleTimerDisabled = active && policy.awake && items.contains { $0.phase.occupiesSlot } }
+        guard permitted else { return }
         // Publishing a recovered file does not occupy a network slot.
         for item in items where item.phase == .queued {
             if FileManager.default.fileExists(atPath: Files.incoming(item.attempt).path) {
                 finish(item, suggested: nil)
             }
         }
-        for item in Scheduler.next(items, limit: limit, allowAria: active && !suspending) {
+        for item in Scheduler.next(items, limit: limit, allowAria: active && !suspending, btLimit: policy.concurrent) {
             if item.engine == .urlSession { item.attempt = UUID() }
             item.phase = .running
             if !save() { item.phase = .queued; return }
@@ -197,7 +246,7 @@ final class Library {
 
     func pause(_ item: Download) {
         if item.phase == .queued { item.phase = .paused }
-        else if item.phase == .running {
+        else if item.phase == .running || item.phase == .seeding {
             item.phase = .pausing
             save()
             backend(item).pause(item.attempt)
@@ -209,6 +258,9 @@ final class Library {
 
     func cancel(_ item: Download) {
         guard item.phase != .completed else { return }
+        held.remove(item.id)
+        snapshots[item.attempt] = nil
+        samples[item.attempt] = nil
         item.phase = .cancelled
         item.resumeData = nil
         item.issue = nil
@@ -221,6 +273,8 @@ final class Library {
 
     func forget(_ item: Download) {
         if item.phase != .completed { cancel(item) }
+        snapshots[item.attempt] = nil
+        samples[item.attempt] = nil
         items.removeAll { $0.id == item.id }
         db?.context.delete(item)
         save()
@@ -232,6 +286,17 @@ final class Library {
 
     private func handle(_ event: EngineEvent) {
         switch event {
+        case let .swarm(id,snap):
+            guard let item = current(id) else { return }
+            snapshots[id] = snap
+            let rate = Int64(meters[item.id]?.rate ?? 0)
+            samples[id,default:[]].append(Sample(down:rate,up:snap.up,connections:snap.connections))
+            if samples[id]!.count > 2400 { samples[id]?.removeFirst(120) }
+            if snap.state == 2 && item.phase == .running {
+                item.phase = .seeding
+                networkChanged()
+            }
+            return
         case let .metadata(id,t):
             guard let item = current(id) else { return }
             item.name = t.name
@@ -303,6 +368,7 @@ final class Library {
             item.resumeData = data
             item.phase = .paused
             meters[item.id] = nil
+            if held.contains(item.id) { networkChanged() }
         case .drained:
             save()
             drain()

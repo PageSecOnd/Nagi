@@ -3,7 +3,7 @@ import SwiftData
 
 enum Phase: String {
     case choosing, seeding, queued, running, pausing, paused, failed, cancelled, completed
-    var occupiesSlot: Bool { self == .running || self == .pausing }
+    var occupiesSlot: Bool { self == .seeding || self == .running || self == .pausing }
     var canRetry: Bool { self == .paused || self == .failed || self == .cancelled }
 }
 
@@ -62,9 +62,14 @@ final class Download {
 }
 
 enum Scheduler {
-    static func next(_ items: [Download], limit: Int, allowAria: Bool = true) -> [Download] {
-        let occupied = items.filter { $0.phase.occupiesSlot }.count
-        return Array(items.filter { $0.phase == .queued && (allowAria || $0.engine != .aria2) }
+    static func next(_ items: [Download], limit: Int, allowAria: Bool = true, btLimit: Int = 8) -> [Download] {
+        let occupied = items.filter { $0.phase.occupiesSlot && $0.phase != .seeding }.count
+        var room = btLimit - items.filter { $0.manifest != nil && $0.phase.occupiesSlot && $0.phase != .seeding }.count
+        return Array(items.filter { item in
+            guard item.phase == .queued && (allowAria || item.engine != .aria2) else { return false }
+            if item.manifest != nil { room -= 1; return room >= 0 }
+            return true
+        }
             .prefix(max(0, limit - occupied)))
     }
 }

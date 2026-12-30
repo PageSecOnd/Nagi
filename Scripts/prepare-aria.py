@@ -97,3 +97,35 @@ edit("AppleTLSSession.cc", tls)
 for path in src.glob("*.cc"):
     if re.search(r"\b(fork|execlp|posix_spawn|popen)\s*\(", path.read_text(encoding="utf8")):
         raise RuntimeError(str(path))
+
+# Read-only session snapshots, no RPC listener. Keep tracker counters on their owning session.
+edit("aria2api.cc", lambda s: s + "\n" + Path(__file__).with_name("Diagnostics.inc").read_text(encoding="utf8"))
+edit("DefaultBtAnnounce.h", lambda s: "#include <map>\n#include <ctime>\n#include <chrono>\n" + s.replace("public:", """public:
+  struct NagiStats {
+    int state=0, ok=0, fail=0, interval=-1, minimum=-1, peers=-1, seeds=-1, leech=-1;
+    long long last=0, ms=-1;
+    std::chrono::steady_clock::time_point start;
+    void finish(int code) {
+      state=code;
+      ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
+    }
+  };
+  std::map<std::string,NagiStats> nagiStats;
+  NagiStats& currentStats() { return nagiStats[announceList_.getAnnounce()]; }
+""",1))
+def announce(s):
+    return (s.replace("announceStart() { ++trackers_; }", """announceStart() {
+      ++trackers_;
+      auto& v=currentStats();
+      v.state=1; v.last=std::time(nullptr); v.start=std::chrono::steady_clock::now();
+      v.peers=v.seeds=v.leech=-1;
+    }""").replace("announceList_.announceSuccess();", """auto& v=currentStats();
+    v.ok++; v.finish(2); v.interval=interval_.count(); v.minimum=minInterval_.count();
+    announceList_.announceSuccess();""").replace("announceList_.announceFailure();", """currentStats().fail++; currentStats().finish(3);
+    announceList_.announceFailure();""").replace("peerStorage_->addPeer(peers);",
+        "currentStats().peers=std::max(0,currentStats().peers)+peers.size(); peerStorage_->addPeer(peers);")
+        .replace("complete_ = comp->i();","complete_ = currentStats().seeds = comp->i();")
+        .replace("incomplete_ = incomp->i();","incomplete_ = currentStats().leech = incomp->i();")
+        .replace("complete_ = reply->seeders;", "currentStats().peers=reply->peers.size(); complete_ = currentStats().seeds = reply->seeders;")
+        .replace("incomplete_ = reply->leechers;", "incomplete_ = currentStats().leech = reply->leechers;"))
+edit("DefaultBtAnnounce.cc",announce)
