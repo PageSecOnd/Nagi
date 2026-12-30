@@ -12,7 +12,16 @@ final class Continuation {
     private var last = Date.distantPast
     private var success = true
     private var userIDs = Set<UUID>()
-    private var previous = ""
+    #if NAGI_ENABLE_LIVE_ACTIVITY
+    // Pass only value snapshots across isolation. Acquire Activity on the executor
+    // performing its asynchronous operation instead of sending a UIKit-owned reference.
+    private nonisolated static func publish(_ id: String, _ state: NagiAttributes.ContentState? = nil, end: Bool) async {
+        guard let activity = Activity<NagiAttributes>.activities.first(where: { $0.id == id }) else { return }
+        let content = state.map { ActivityContent(state:$0,staleDate:Date().addingTimeInterval(60)) }
+        if end { await activity.end(content,dismissalPolicy:.immediate) }
+        else if let content { await activity.update(content) }
+    }
+    #endif
     private var defaults: UserDefaults { .standard }
     var allowed: Bool {
         defaults.bool(forKey:"continued") && (!ProcessInfo.processInfo.isLowPowerModeEnabled || defaults.bool(forKey:"lowPower"))
@@ -25,7 +34,7 @@ final class Continuation {
             }
         }
         #if NAGI_ENABLE_LIVE_ACTIVITY
-        for old in Activity<NagiAttributes>.activities { Task { await old.end(nil,dismissalPolicy:.immediate) } }
+        for id in Activity<NagiAttributes>.activities.map(\.id) { Task { await Self.publish(id,end:true) } }
         #endif
     }
     func request(_ item: Download) {
@@ -89,10 +98,10 @@ final class Continuation {
         let active = lib.items.filter { $0.phase == .running }
         let paused = active.isEmpty ? lib.items.filter { $0.phase == .paused } : []
         let rows = active.isEmpty ? paused : active
-        let old = Activity<NagiAttributes>.activities.first
+        let old = Activity<NagiAttributes>.activities.first?.id
         let show = task == nil && !pending && defaults.bool(forKey:"live") && ActivityAuthorizationInfo().areActivitiesEnabled
         guard show, let first = rows.first else {
-            if let old { Task { await old.end(nil,dismissalPolicy:.immediate) } }
+            if let old { Task { await Self.publish(old,end:true) } }
             return
         }
         let rate = rows.reduce(0.0) { $0 + (lib.meters[$1.id]?.rate ?? 0) }
@@ -103,7 +112,7 @@ final class Continuation {
             rate:Metrics.size(Int64(rate)) + "/s",sizes:Metrics.size(done) + " / " + Metrics.size(total),
             eta:Metrics.duration(Metrics.eta(done,total,rate)),status:tr(first.phase.rawValue),island:defaults.bool(forKey:"island"))
         let content = ActivityContent(state:state,staleDate:Date().addingTimeInterval(60))
-        if let old { Task { await old.update(content) } }
+        if let old { Task { await Self.publish(old,state,end:false) } }
         else if !active.isEmpty && UIApplication.shared.applicationState == .active {
             do { _ = try Activity.request(attributes:NagiAttributes(),content:content,pushType:nil) }
             catch { lib.message = error.localizedDescription }

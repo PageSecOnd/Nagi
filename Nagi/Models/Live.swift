@@ -1,6 +1,6 @@
 import ActivityKit
 struct NagiAttributes: ActivityAttributes {
-    struct ContentState: Codable, Hashable {
+    struct ContentState: Codable, Hashable, Sendable {
         let name: String
         let count: Int
         let progress: Double?
