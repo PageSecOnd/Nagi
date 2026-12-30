@@ -8,7 +8,7 @@
 | [Motrix](https://github.com/agalwood/Motrix/tree/v2.7.3) | 2.7.3，主项目 MIT | 仅调研。未复制其资源、代码和二进制 |
 | [Motrix 的 aria2 分支](https://github.com/motrixapp/aria2/releases/tag/v1.37.0-motrix.30) | 1.37.0-motrix.30，GPL 系列，见该版本 COPYING 和各文件头 | 仅调研 |
 | [libaria2](https://github.com/aria2/aria2/releases/tag/release-1.37.0) | 1.37.0，GPL-2.0-or-later，部分文件含 OpenSSL 例外 | 可选源码构建。脚本核对 tar.xz 的 SHA-256 |
-| [actions/checkout](https://github.com/actions/checkout) 与 [actions/upload-artifact](https://github.com/actions/upload-artifact) | v4 主版本标签，MIT | GitHub Actions，未锁定提交 |
+| [actions/checkout](https://github.com/actions/checkout) 与 [actions/upload-artifact](https://github.com/actions/upload-artifact) | v7.0.1 和 v4，MIT | GitHub Actions，未锁定提交 |
 
 ## Motrix 与 iOS
 
