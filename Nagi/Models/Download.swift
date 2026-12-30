@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum Phase: String {
-    case queued, running, pausing, paused, failed, cancelled, completed
+    case choosing, seeding, queued, running, pausing, paused, failed, cancelled, completed
     var occupiesSlot: Bool { self == .running || self == .pausing }
     var canRetry: Bool { self == .paused || self == .failed || self == .cancelled }
 }
@@ -20,6 +20,12 @@ final class Download {
     var total: Int64
     var state: String
     // Optional addition for lightweight migration of the 0.1 store.
+    var torrentData: Data?
+    @Transient var manifest: Torrent?
+    func record(_ value: Torrent) {
+        manifest = value
+        torrentData = try? JSONEncoder().encode(value)
+    }
     var engineRaw: String?
     var engine: EngineChoice {
         engineRaw == EngineChoice.aria2.rawValue ? .aria2 : .urlSession

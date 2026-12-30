@@ -18,6 +18,7 @@ struct RootView: View {
     @Environment(Library.self) private var library
     @Environment(\.scenePhase) private var scene
     @State private var selected: Page = .transfers
+    @State private var importing = false
     @State private var adding = false
     @State private var preview: URL?
 
@@ -50,6 +51,14 @@ struct RootView: View {
             }
         }
         .quickLookPreview($preview)
+        .onOpenURL { url in
+            if url.isFileURL { library.importTorrent(url) }
+            else if let link = Torrent.magnet(url.absoluteString) { library.add(link, choice:.aria2) }
+            else { library.message = tr("badTorrent") }
+        }
+        .fileImporter(isPresented:$importing, allowedContentTypes:[.data]) { result in
+            if case let .success(url) = result { library.importTorrent(url) }
+        }
         .sheet(isPresented: $adding) { AddView(choice: library.engineChoice) { url, choice in
             selected = .transfers
             library.add(url, choice: choice)
@@ -78,6 +87,7 @@ struct RootView: View {
         .toolbar {
             if page != .settings {
                 ToolbarItem(placement: .primaryAction) {
+                    Button("Torrent", systemImage:"doc.badge.plus") { importing = true }
                     Button("add", systemImage: "plus") { adding = true }
                         .accessibilityIdentifier("addDownload")
                 }
@@ -88,6 +98,7 @@ struct RootView: View {
 
 struct AddView: View {
     @State var choice: EngineChoice
+    var link: URL? { Links.parse(input) ?? Torrent.magnet(input.trimmingCharacters(in:.whitespacesAndNewlines)) }
     let submit: (URL, EngineChoice) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
@@ -103,7 +114,7 @@ struct AddView: View {
                         .keyboardType(.URL).accessibilityIdentifier("linkField")
                     PasteButton(payloadType: String.self) { strings in input = strings.first ?? "" }
                 } footer: {
-                    if !input.isEmpty && Links.parse(input) == nil { Text("invalid").foregroundStyle(.red) }
+                    if !input.isEmpty && link == nil { Text("invalid").foregroundStyle(.red) }
                     else if Links.parse(input)?.scheme?.lowercased() == "http" { Text("insecure") }
                     else { Text("privacy") }
                 }
@@ -111,9 +122,9 @@ struct AddView: View {
                     EnginePicker(selection: $choice)
                 } footer: { Text("autoHint") }
                 Button {
-                    if let url = Links.parse(input) { submit(url, choice); dismiss() }
+                    if let url = link { submit(url, choice); dismiss() }
                 } label: { Label("start", systemImage: "arrow.down").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glassProminent).disabled(Links.parse(input) == nil)
+                    .buttonStyle(.glassProminent).disabled(link == nil)
                     .listRowBackground(Color.clear).accessibilityIdentifier("startDownload")
             }
             .navigationTitle("add").navigationBarTitleDisplayMode(.inline)

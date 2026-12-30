@@ -51,6 +51,7 @@ struct TaskList: View {
 struct TransferRow: View {
     @Environment(Library.self) private var library
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var detail = false
     let item: Download
     @Binding var preview: URL?
 
@@ -76,9 +77,14 @@ struct TransferRow: View {
                 Spacer(minLength: 0)
                 control.labelStyle(.iconOnly).buttonStyle(.glass)
             }
+            if let torrent = item.manifest {
+                Button(torrent.metadata ? tr("resolving") : tr("btDetails")) { detail = true }
+                    .buttonStyle(.borderless).disabled(torrent.metadata)
+                    .sheet(isPresented:$detail) { TorrentView(item:item, torrent:torrent) }
+            }
             if let date = item.finished {
                 Text(Metrics.size(item.received) + " · " + date.formatted(date: .abbreviated, time: .shortened))
-                if item.relativePath == nil { Text("missing") }
+                if item.manifest == nil && item.relativePath == nil { Text("missing") }
             } else {
                 if item.total > 0 {
                     ProgressView(value: min(1, max(0, Double(item.received) / Double(item.total))))

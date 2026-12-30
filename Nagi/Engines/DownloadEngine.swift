@@ -4,6 +4,8 @@ enum EngineEvent: Sendable {
     case progress(UUID, Int64, Int64)
     case ready(UUID, String?)
     case ariaProgress(UUID, Int64, Int64, Int64)
+    case metadata(UUID,Torrent)
+    case torrentDone(UUID)
     case checkpoint(UUID)
     case pauseRejected(UUID)
     case ariaStopped

@@ -66,6 +66,22 @@ uint64_t nagi_add(const char *uri, const char *folder, const char *agent,
     } catch (...) { return 0; }
 }
 
+uint64_t nagi_bt(const char *source, const char *folder, const char *selection, int mode) {
+    if (!session) return 0;
+    try {
+        aria2::A2Gid id = 0;
+        aria2::KeyVals opts = {{"dir",folder},{"seed-time","0"},{"check-integrity","true"}};
+        if (mode == 1) {
+            opts.emplace_back("bt-metadata-only","true");
+            opts.emplace_back("bt-save-metadata","true");
+            return aria2::addUri(session,&id,{source},opts) < 0 ? 0 : id;
+        }
+        if (!*selection) return 0;
+        opts.emplace_back("select-file",selection);
+        return aria2::addTorrent(session,&id,source,opts) < 0 ? 0 : id;
+    } catch (...) { return 0; }
+}
+
 int nagi_step() {
     try { return session ? aria2::run(session, aria2::RUN_ONCE) : -1; }
     catch (...) { return -1; }

@@ -86,6 +86,11 @@ final class Library {
             let history = try History()
             items = try history.load()
             db = history
+            for item in items {
+                if let data = item.torrentData {
+                    item.manifest = try JSONDecoder().decode(Torrent.self,from:data)
+                }
+            }
             let active = await engine.reconnect(Set(items.filter {
                 $0.engine == .urlSession && $0.phase.occupiesSlot
             }.map(\.attempt)))
@@ -117,8 +122,46 @@ final class Library {
         catch { message = error.localizedDescription; return false }
     }
 
+    func importTorrent(_ url: URL) {
+        Task {
+            do {
+                let token = UUID()
+                let t = try await Task.detached {
+                    let scope = url.startAccessingSecurityScopedResource()
+                    defer { if scope { url.stopAccessingSecurityScopedResource() } }
+                    let torrent = try Torrent.read(url)
+                    let root = Torrent.root(token)
+                    try FileManager.default.createDirectory(at: root,withIntermediateDirectories:true)
+                    try FileManager.default.copyItem(at:url,to:root.appendingPathComponent("source.torrent"))
+                    return torrent
+                }.value
+                let item = Download(URL(string:"nagi-torrent://local")!,engine:.aria2)
+                item.attempt = token
+                item.name = t.name
+                item.record(t)
+                item.phase = .choosing
+                db?.context.insert(item)
+                items.append(item)
+                save()
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    func choose(_ item: Download, _ torrent: Torrent) {
+        guard !torrent.chosen.isEmpty, item.phase == .choosing else { return }
+        item.record(torrent)
+        item.phase = .queued
+        pump()
+    }
+
     func add(_ url: URL, choice: EngineChoice) {
-        let item = Download(url, engine: choice.resolved(foreground: active))
+        let magnet = url.scheme == "magnet"
+        let remote = !magnet && url.pathExtension.lowercased() == "torrent"
+        let item = Download(url, engine: magnet || remote ? .aria2 : choice.resolved(foreground: active))
+        if magnet || remote {
+            item.name = magnet ? "Magnet" : item.name
+            item.record(Torrent(name:item.name))
+        }
         db?.context.insert(item)
         items.append(item)
         pump()
@@ -138,7 +181,11 @@ final class Library {
             if !save() { item.phase = .queued; return }
             meters[item.id] = Meter(bytes: item.received, time: ProcessInfo.processInfo.systemUptime)
             do {
-                try backend(item).start(item.attempt, source: item.source, resumeData: item.resumeData)
+                if let t = item.manifest, !t.metadata || item.source.scheme == "magnet" {
+                    aria.startBT(item.attempt,item.source,t)
+                } else {
+                    try backend(item).start(item.attempt, source: item.source, resumeData: item.resumeData)
+                }
                 item.resumeData = nil
             } catch {
                 item.phase = .failed
@@ -167,7 +214,7 @@ final class Library {
         item.issue = nil
         backend(item).cancel(item.attempt)
         try? FileManager.default.removeItem(at: Files.incoming(item.attempt))
-        item.attempt = UUID()
+        if item.manifest == nil { item.attempt = UUID() }
         meters[item.id] = nil
         pump()
     }
@@ -185,8 +232,29 @@ final class Library {
 
     private func handle(_ event: EngineEvent) {
         switch event {
+        case let .metadata(id,t):
+            guard let item = current(id) else { return }
+            item.name = t.name
+            item.record(t)
+            item.received = 0
+            item.total = t.total
+            item.phase = .choosing
+            meters[item.id] = nil
+        case let .torrentDone(id):
+            guard let item = current(id) else { return }
+            item.received = item.total
+            complete(item)
         case let .ariaProgress(id, count, total, speed):
             guard let item = current(id) else { return }
+            if item.manifest?.metadata == true {
+                if item.source.scheme != "magnet" && max(count,total) > 16_777_216 {
+                    aria.cancel(id)
+                    item.phase = .failed
+                    item.issue = tr("badTorrent")
+                    pump()
+                }
+                return
+            }
             let now = ProcessInfo.processInfo.systemUptime
             meters[item.id] = Meter(bytes: count, time: now, rate: Double(max(0, speed)))
             item.received = count
@@ -253,6 +321,25 @@ final class Library {
 
     private func finish(_ item: Download, suggested: String?) {
         let staged = Files.incoming(item.attempt)
+        if item.manifest?.metadata == true {
+            let id = item.attempt
+            Task {
+                do {
+                    let t = try await Task.detached {
+                        let value = try Torrent.read(staged)
+                        let root = Torrent.root(id)
+                        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+                        try FileManager.default.moveItem(at:staged,to:root.appendingPathComponent("source.torrent"))
+                        return value
+                    }.value
+                    handle(.metadata(id,t))
+                } catch {
+                    try? FileManager.default.removeItem(at:staged)
+                    handle(.failed(id,error.localizedDescription,nil))
+                }
+            }
+            return
+        }
         let target = Files.available(suggested ?? item.name)
         item.name = target.lastPathComponent
         item.relativePath = "Downloads/" + item.name

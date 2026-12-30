@@ -17,6 +17,7 @@ int nagi_open(const char *root);
 int nagi_limits(int slots, int64_t down, int64_t up);
 uint64_t nagi_add(const char *uri, const char *folder, const char *agent,
                   int connections, int splits, int minMiB, int retries, int waitSeconds);
+uint64_t nagi_bt(const char *source, const char *folder, const char *selection, int mode);
 int nagi_step(void);
 int nagi_action(uint64_t gid, int action);
 NagiSnapshot nagi_read(uint64_t gid);

@@ -21,6 +21,10 @@ final class Aria2DownloadEngine: DownloadEngine {
         worker.start(token, source.absoluteString, options, slots)
     }
 
+    func startBT(_ token: UUID, _ url: URL, _ torrent: Torrent) {
+        worker.start(token,url.absoluteString,options,slots,torrent)
+    }
+
     func pause(_ token: UUID) { worker.pause(token) }
     func cancel(_ token: UUID) { worker.cancel(token) }
     func suspend() { worker.suspend() }
@@ -32,6 +36,8 @@ final class Aria2DownloadEngine: DownloadEngine {
 private final class AriaWorker: @unchecked Sendable {
     private struct Job {
         let gid: UInt64
+        var bt: Torrent?
+        var started = ProcessInfo.processInfo.systemUptime
         var paused = false
         var cancelling = false
         var lastUpdate: TimeInterval = -1
@@ -61,7 +67,7 @@ private final class AriaWorker: @unchecked Sendable {
         }
     }
 
-    func start(_ token: UUID, _ url: String, _ opt: AriaOptions, _ slots: Int) {
+    func start(_ token: UUID, _ url: String, _ opt: AriaOptions, _ slots: Int, _ torrent: Torrent? = nil) {
         queue.async { [self] in
             let folder = directory(token)
             do {
@@ -84,11 +90,19 @@ private final class AriaWorker: @unchecked Sendable {
                     }
                     jobs[token]?.paused = false
                 } else {
-                    let gid = nagi_add(url, folder.path, opt.agent, Int32(opt.connections),
+                    let gid: UInt64
+                    if let t = torrent {
+                        let dir = t.metadata ? Torrent.root(token) : Torrent.storage(token)
+                        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                        let source = t.metadata ? url : Torrent.root(token).appendingPathComponent("source.torrent").path
+                        gid = nagi_bt(source,dir.path,t.chosen.map { String($0) }.joined(separator:","),t.metadata ? 1 : 0)
+                    } else {
+                        gid = nagi_add(url, folder.path, opt.agent, Int32(opt.connections),
                                        Int32(opt.splits), Int32(opt.minMiB),
                                        Int32(opt.retries), Int32(opt.waitSeconds))
+                    }
                     guard gid != 0 else { emit(.failed(token, "aria2.addUri", nil)); return }
-                    jobs[token] = Job(gid: gid)
+                    jobs[token] = Job(gid: gid, bt: torrent)
                 }
                 schedule()
             } catch { emit(.failed(token, error.localizedDescription, nil)) }
@@ -141,6 +155,12 @@ private final class AriaWorker: @unchecked Sendable {
                     }
                     continue
                 }
+                if job.bt?.metadata == true && now - job.started > 180 && state.state == 0 {
+                    jobs[token]?.cancelling = true
+                    _ = nagi_action(job.gid, 2)
+                    emit(.failed(token,URLError(.timedOut).localizedDescription,nil))
+                    continue
+                }
                 switch state.state {
                 case 0:
                     if now - job.lastUpdate >= 0.4 {
@@ -153,6 +173,18 @@ private final class AriaWorker: @unchecked Sendable {
                 case 2:
                     jobs[token] = nil
                     do {
+                        if let t = job.bt {
+                            if t.metadata {
+                                let root = Torrent.root(token)
+                                let files = try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
+                                guard let file = files.first(where: { $0.pathExtension == "torrent" }) else { throw TorrentError.invalid }
+                                let parsed = try Torrent.read(file)
+                                let dest = root.appendingPathComponent("source.torrent")
+                                if file != dest { try FileManager.default.moveItem(at:file,to:dest) }
+                                emit(.metadata(token,parsed))
+                            } else { emit(.torrentDone(token)) }
+                            continue
+                        }
                         let payload = directory(token).appendingPathComponent("payload")
                         try FileManager.default.moveItem(at: payload, to: Files.incoming(token))
                         clean(token)
