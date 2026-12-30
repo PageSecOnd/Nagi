@@ -11,7 +11,7 @@ final class TransportTests: XCTestCase {
             var id = UUID()
             var paused = false
             var resumed = false
-            var done = false
+            let terminal = XCTestExpectation(description: "URLSession terminal event for " + endpoint)
             var failure: String?
             engine.onEvent = { event in
                 switch event {
@@ -25,22 +25,25 @@ final class TransportTests: XCTestCase {
                     resumed = true
                     id = UUID()
                     do { try engine.start(id, source: url, resumeData: data) }
-                    catch { failure = error.localizedDescription; done = true }
+                    catch { failure = error.localizedDescription; terminal.fulfill() }
                 case let .failed(key, reason, _) where key == id:
                     failure = reason
-                    done = true
+                    terminal.fulfill()
                 case let .ready(key, _) where key == id:
-                    done = true
+                    terminal.fulfill()
                 default: break
                 }
             }
             try engine.start(id, source: url, resumeData: nil)
-            for _ in 0..<400 {
-                if done { break }
-                try await Task.sleep(for: .milliseconds(50))
-            }
+            // A cold simulator can spend tens of seconds starting the networking daemon.
+            // Wait for the actual delegate event, independently of UI scheduling.
+            let result = await XCTWaiter.fulfillment(of: [terminal], timeout: 120)
             engine.onEvent = nil
-            XCTAssertTrue(done, endpoint)
+            guard result == .completed else {
+                engine.cancel(id)
+                XCTFail("No terminal URLSession event for " + endpoint + ": " + String(describing: result))
+                return
+            }
             if endpoint == "404" {
                 XCTAssertEqual(failure, "HTTP 404")
             } else {
