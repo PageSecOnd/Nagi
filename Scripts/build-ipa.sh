@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ "$(uname -s)" == Darwin ]] || { echo 'macOS and Xcode 26+ required' >&2; exit 1; }
+xcodebuild -version
+sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+echo "iOS SDK $sdk"
+[[ "${sdk%%.*}" -ge 26 ]]
+gen=build/tools/xcodegen/bin/xcodegen
+[[ -x "$gen" ]] || bash Scripts/install-xcodegen.sh
+"$gen" generate
+root="$PWD/build"
+work=$(mktemp -d "$root/package.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+xcodebuild -project Nagi.xcodeproj -scheme Nagi -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$root/device" \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+app="$root/device/Build/Products/Release-iphoneos/Nagi.app"
+test -d "$app"
+plutil -lint "$app/Info.plist"
+test -x "$app/Nagi"
+mkdir "$work/Payload"
+ditto --norsrc "$app" "$work/Payload/Nagi.app"
+ipa=Nagi-unsigned.ipa
+(cd "$work" && /usr/bin/zip -qry "$ipa" Payload)
+python3 Scripts/verify-ipa.py "$work/$ipa"
+mv "$work/$ipa" "$root/$ipa"
+(cd "$root" && shasum -a 256 "$ipa" | tee "$ipa.sha256")

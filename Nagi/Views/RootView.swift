@@ -1,0 +1,144 @@
+import SwiftUI
+import QuickLook
+
+enum Page: String, CaseIterable, Identifiable {
+    case transfers, completed, files, settings
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .transfers: "arrow.down.circle"
+        case .completed: "checkmark.circle"
+        case .files: "folder"
+        case .settings: "gearshape"
+        }
+    }
+}
+
+struct RootView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.scenePhase) private var scene
+    @State private var selected: Page = .transfers
+    @State private var adding = false
+    @State private var preview: URL?
+
+    var body: some View {
+        Group {
+            if library.loading {
+                ProgressView("restoring")
+            } else if let problem = library.startupError {
+                ContentUnavailableView {
+                    Label("unavailable", systemImage: "externaldrive.badge.exclamationmark")
+                } description: { Text(problem) } actions: {
+                    Button("retry") { Task { await library.restore() } }
+                }
+            } else if UIDevice.current.userInterfaceIdiom == .pad {
+                NavigationSplitView {
+                    List(Page.allCases, selection: Binding<Page?>(
+                        get: { selected }, set: { if let page = $0 { selected = page } }
+                    )) { page in
+                        NavigationLink(value: page) { Label(tr(page.rawValue), systemImage: page.icon) }
+                    }.navigationTitle("Nagi")
+                } detail: { detail(selected) }
+            } else {
+                TabView(selection: $selected) {
+                    ForEach(Page.allCases) { page in
+                        Tab(tr(page.rawValue), systemImage: page.icon, value: page) {
+                            NavigationStack { detail(page) }
+                        }
+                    }
+                }
+            }
+        }
+        .quickLookPreview($preview)
+        .sheet(isPresented: $adding) { AddView { url in
+            selected = .transfers
+            library.add(url)
+        } }
+        .alert("problem", isPresented: Binding(get: { library.message != nil },
+                                             set: { if !$0 { library.message = nil } })) {
+            Button("ok") { library.message = nil }
+        } message: { Text(library.message ?? "") }
+        .onChange(of: scene) { _, phase in
+            if phase == .active && !library.loading { library.refresh() }
+            if phase == .background { library.save() }
+        }
+        .sensoryFeedback(.success, trigger: library.items.count) { old, new in new > old }
+    }
+
+    private func detail(_ page: Page) -> some View {
+        Group {
+            switch page {
+            case .transfers, .completed:
+                TaskList(completed: page == .completed, preview: $preview)
+            case .files: FileList(preview: $preview)
+            case .settings: SettingsView()
+            }
+        }
+        .navigationTitle(tr(page.rawValue))
+        .toolbar {
+            if page != .settings {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("add", systemImage: "plus") { adding = true }
+                        .accessibilityIdentifier("addDownload")
+                }
+            }
+        }
+    }
+}
+
+struct AddView: View {
+    let submit: (URL) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("https://", text: $input, axis: .vertical)
+                        .lineLimit(2...6).focused($focused)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL).accessibilityIdentifier("linkField")
+                    PasteButton(payloadType: String.self) { strings in input = strings.first ?? "" }
+                } footer: {
+                    if !input.isEmpty && Links.parse(input) == nil { Text("invalid").foregroundStyle(.red) }
+                    else if Links.parse(input)?.scheme?.lowercased() == "http" { Text("insecure") }
+                    else { Text("privacy") }
+                }
+                Button {
+                    if let url = Links.parse(input) { submit(url); dismiss() }
+                } label: { Label("start", systemImage: "arrow.down").frame(maxWidth: .infinity) }
+                    .buttonStyle(.glassProminent).disabled(Links.parse(input) == nil)
+                    .listRowBackground(Color.clear).accessibilityIdentifier("startDownload")
+            }
+            .navigationTitle("add").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("close") { dismiss() } } }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+struct SettingsView: View {
+    @Environment(Library.self) private var library
+    var body: some View {
+        @Bindable var library = library
+        Form {
+            Section {
+                Stepper(value: $library.limit, in: 1...8) {
+                    LabeledContent("concurrency", value: String(library.limit))
+                }
+                Toggle("notify", isOn: Binding(get: { library.notifications }, set: { value in
+                    if value { Task { await library.allowNotifications() } }
+                    else { library.notifications = false }
+                }))
+            } footer: { Text("background") }
+            Section {
+                LabeledContent("folder", value: "Documents/Downloads")
+                LabeledContent("engine", value: "URLSession")
+                LabeledContent("version", value: "0.1.0")
+            } footer: { Text("privacy") }
+        }
+    }
+}

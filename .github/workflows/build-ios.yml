@@ -1,0 +1,40 @@
+name: Build Nagi
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select stable Xcode with iOS 26+
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in /Applications/Xcode.app /Applications/Xcode_26*.app; do
+            [[ -d "$app" && "$app" != *beta* ]] || continue
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            sdk=$(xcrun --sdk iphoneos --show-sdk-version) || continue
+            if [[ "${sdk%%.*}" -ge 26 ]]; then
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              xcodebuild -version
+              xcodebuild -showsdks
+              swift --version
+              exit 0
+            fi
+          done
+          exit 1
+      - run: bash Scripts/install-xcodegen.sh
+      - run: bash Scripts/test.sh
+      - run: bash Scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nagi-unsigned
+          if-no-files-found: error
+          path: |
+            build/Nagi-unsigned.ipa
+            build/Nagi-unsigned.ipa.sha256

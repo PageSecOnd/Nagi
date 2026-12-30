@@ -1,0 +1,20 @@
+import SwiftUI
+
+@main
+struct NagiApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    var body: some Scene {
+        WindowGroup { RootView().environment(Library.shared) }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == URLSessionDownloadEngine.identifier else { completionHandler(); return }
+        let library = Library.shared
+        if library.startupError != nil { completionHandler() }
+        else { library.backgroundCompletion = completionHandler }
+    }
+}
