@@ -31,7 +31,9 @@ jobs:
           echo "iOS $sdk"
           [[ "${sdk%%.*}" -ge 26 ]]
           echo "id=$(xcodebuild -version | tail -1 | awk '{print $NF}')-$sdk-$(xcrun --sdk iphoneos --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
-          plutil -lint Nagi/App/Info.plist
+          plutil -lint Nagi/App/Info.plist Widget/Info.plist
+          xcrun --sdk macosx swiftc -swift-version 6 Nagi/Models/Torrent.swift Nagi/Services/Files.swift Nagi/Utilities/DownloadTools.swift Scripts/TorrentChecks.swift -o "$RUNNER_TEMP/torrent-checks"
+          "$RUNNER_TEMP/torrent-checks"
           bash -n Scripts/build-aria2.sh
           bash -n Scripts/build-ipa.sh
       - uses: actions/cache/restore@v4

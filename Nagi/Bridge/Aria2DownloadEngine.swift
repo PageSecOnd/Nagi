@@ -206,7 +206,7 @@ private final class AriaWorker: @unchecked Sendable {
                                 guard let file = files.first(where: { $0.pathExtension == "torrent" }) else { throw TorrentError.invalid }
                                 let parsed = try Torrent.read(file)
                                 let dest = root.appendingPathComponent("source.torrent")
-                                if file != dest { try FileManager.default.moveItem(at:file,to:dest) }
+                                if file.path != dest.path { try FileManager.default.moveItem(at:file,to:dest) }
                                 emit(.metadata(token,parsed))
                             } else { emit(.torrentDone(token)) }
                             continue

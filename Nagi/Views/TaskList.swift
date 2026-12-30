@@ -78,7 +78,7 @@ struct TransferRow: View {
                 control.labelStyle(.iconOnly).buttonStyle(.glass)
             }
             if let torrent = item.manifest {
-                Button(torrent.metadata ? tr("resolving") : tr("btDetails")) { detail = true }
+                Button(torrent.metadata ? tr(item.phase == .running ? "resolving" : item.phase.rawValue) : tr("btDetails")) { detail = true }
                     .buttonStyle(.borderless).disabled(torrent.metadata)
                     .sheet(isPresented:$detail) { TorrentView(item:item, torrent:torrent) }
             }

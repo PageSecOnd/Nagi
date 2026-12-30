@@ -46,7 +46,7 @@ struct Diagnostics: View {
             case "Pieces":
                 Toggle("availability",isOn:$availability)
                 let maps = availability ? peers.map(\.bits).filter { !$0.isEmpty } : [snapshot?.bits ?? []]
-                PieceGrid(maps:maps,count:torrent.count)
+                PieceGrid(maps:maps,count:torrent.count,inflight:availability ? [] : snapshot?.inflight ?? [])
                 Text("\(maps.first?.reduce(0) { $0 + $1.nonzeroBitCount } ?? 0) / \(torrent.count)").opacity(availability || maps.first?.isEmpty != false ? 0 : 1)
             case "stats": stats
             case "network":
@@ -170,8 +170,10 @@ struct Diagnostics: View {
 struct PieceGrid: View {
     let maps: [[UInt8]]
     let count: Int
+    var inflight = Set<Int>()
     var body: some View {
         Canvas(rendersAsynchronously:true) { ctx,size in
+            let live = Set(inflight.map { $0 / max(1,(count+1599)/1600) })
             let step = max(1,(count+1599)/1600)
             let width = size.width/40
             for i in stride(from:0,to:count,by:step) {
@@ -184,7 +186,8 @@ struct PieceGrid: View {
                 }
                 let k = i/step
                 let rect = CGRect(x:CGFloat(k%40)*width,y:CGFloat(k/40)*6,width:width-1,height:5)
-                ctx.fill(Path(rect),with:.color(hits == 0 ? .gray.opacity(0.25) : .blue.opacity(0.25+0.75*Double(hits)/Double(total))))
+                let color = hits == 0 ? Color.gray.opacity(0.25) : Color.blue.opacity(0.25+0.75*Double(hits)/Double(total))
+                ctx.fill(Path(rect),with:.color(live.contains(k) ? .orange : color))
             }
         }.frame(height:240)
     }

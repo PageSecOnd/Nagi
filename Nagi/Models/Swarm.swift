@@ -91,6 +91,7 @@ struct Swarm: Sendable {
     var state = 0, dht = -1, dht6 = -1, port = 0
     var sent: Int64 = 0, up: Int64 = 0, connections: Int64 = 0
     var peers = [PeerInfo]()
+    var inflight = Set<Int>()
     var bits = [UInt8]()
     var files = [Int:Int64]()
     var trackers = [String:[Int]]()
@@ -103,6 +104,7 @@ struct Swarm: Sendable {
                 if cache.count > 2048 { cache.removeAll() }
                 if cache[a[1]] == nil { cache[a[1]] = Geo.lookup(a[1]) }
                 peers.append(PeerInfo(a,geo:cache[a[1]]!))
+            case "I": inflight.insert(Int(a[1])!)
             case "F": files[Int(a[1])!] = Int64(a[2])!
             case "B": bits = unhex(a[1])
             case "T": trackers[String(decoding:unhex(a[1]),as:UTF8.self)] = a.dropFirst(2).compactMap { Int($0) }

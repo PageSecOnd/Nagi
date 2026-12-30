@@ -73,7 +73,7 @@ struct TorrentView: View {
                 }
                 Toggle("sortSize",isOn:$sizeOrder)
                 let grouped = self.grouped
-                ForEach(groups,id:\.self) { dir in
+                ForEach(grouped.keys.sorted(),id:\.self) { dir in
                     let members = grouped[dir] ?? []
                     Section {
                         if !collapsed.contains(dir) {
@@ -122,7 +122,7 @@ struct TorrentView: View {
         }
     }
     var grouped: [String:[TorrentFile]] { Dictionary(grouping:files) { ($0.path as NSString).deletingLastPathComponent } }
-    var groups: [String] { grouped.keys.sorted() }
+
     @ViewBuilder func row(_ file: TorrentFile) -> some View {
         let url = folder.appendingPathComponent(file.path)
         HStack {

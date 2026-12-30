@@ -293,6 +293,15 @@ final class Library {
     }
 
     func forget(_ item: Download) {
+        if item.manifest != nil && item.phase == .completed {
+            let folder = Torrent.storage(item.attempt)
+            if FileManager.default.fileExists(atPath:folder.path) {
+                do {
+                    try FileManager.default.moveItem(at:folder,to:Files.available(item.name))
+                    try FileManager.default.removeItem(at:Torrent.root(item.attempt))
+                } catch { message = error.localizedDescription; return }
+            }
+        }
         if item.phase != .completed { cancel(item) }
         snapshots[item.attempt] = nil
         samples[item.attempt] = nil
@@ -329,6 +338,10 @@ final class Library {
             meters[item.id] = nil
         case let .torrentDone(id):
             guard let item = current(id) else { return }
+            if let t = item.manifest {
+                let chosen = Set(t.chosen)
+                item.total = t.files.filter { chosen.contains($0.id) }.reduce(0) { $0 + $1.size }
+            }
             item.received = item.total
             complete(item)
         case let .ariaProgress(id, count, total, speed):

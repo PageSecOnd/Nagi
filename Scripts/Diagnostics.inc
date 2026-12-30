@@ -2,7 +2,18 @@
 #include "PeerStorage.h"
 #include "Peer.h"
 #include "DefaultBtAnnounce.h"
+#include "DHTNode.h"
+#include "DHTTaskQueue.h"
+#include "DHTTaskFactory.h"
+#include "DHTPeerAnnounceStorage.h"
+#include "DHTTokenTracker.h"
+#include "DHTMessageDispatcher.h"
+#include "DHTMessageReceiver.h"
+#include "DHTMessageFactory.h"
+#include "DHTMessageCallback.h"
 #include "DHTRegistry.h"
+#include "Piece.h"
+#include "PieceStorage.h"
 #include "DHTRoutingTable.h"
 #include "DHTBucket.h"
 #include "CheckIntegrityEntry.h"
@@ -34,6 +45,11 @@ extern "C" char* nagi_inspect(Session* session, uint64_t gid, bool detail) {
       << nagi_nodes(DHTRegistry::getData().routingTable) << '\t'
       << nagi_nodes(DHTRegistry::getData6().routingTable) << '\t' << reg->getTcpPort() << '\n';
     if (detail && bt && bt->peerStorage) {
+      if (auto store = group->getPieceStorage()) {
+        std::vector<std::shared_ptr<Piece>> current;
+        store->getInFlightPieces(current);
+        for (const auto& piece : current) s << "I\t" << piece->getIndex() << '\n';
+      }
       size_t budget = 1024 * 1024;
       for (const auto& p : bt->peerStorage->getUsedPeers()) {
         if (!p->isActive()) continue;

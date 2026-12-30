@@ -61,7 +61,7 @@ struct Torrent: Codable, Sendable {
         let root = try parser.value(0)
         guard parser.i == parser.data.count, let span = parser.span,
               let info = root["info"], let name = (info["name.utf-8"] ?? info["name"])?.text,
-              safe(name) else { throw TorrentError.invalid }
+              safe(name), info["name"].map({ safe($0.text ?? "") }) != false else { throw TorrentError.invalid }
         if info["meta version"] != nil { throw TorrentError.v2 }
         var t = Torrent(name: name)
         t.hash = Insecure.SHA1.hash(data: parser.data[span]).map { String(format:"%02x",$0) }.joined()
