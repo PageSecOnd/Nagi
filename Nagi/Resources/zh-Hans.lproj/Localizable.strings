@@ -8,7 +8,7 @@
 "add" = "添加下载";
 "problem" = "操作未完成";
 "ok" = "好";
-"invalid" = "请填写完整的 HTTP 或 HTTPS 链接，去掉空格和账户信息。";
+"invalid" = "请填写有效的 HTTP、HTTPS 或 BitTorrent v1 磁力链接。";
 "insecure" = "HTTP 传输未经加密，请确认来源可信。";
 "privacy" = "为支持重试，下载链接及其查询参数会保存在本机。移除记录可清除相应链接。";
 "start" = "开始下载";
@@ -131,3 +131,6 @@
 "island" = "灵动岛紧凑模式显示速度";
 "showName" = "锁屏显示文件名";
 "failureNotify" = "失败时通知我";
+"importTorrent" = "导入种子";
+"readingTorrent" = "正在读取种子…";
+"linkHint" = "HTTP、HTTPS 或磁力链接";

@@ -185,29 +185,40 @@ final class Library {
         catch { message = error.localizedDescription; return false }
     }
 
-    func importTorrent(_ url: URL) {
-        Task {
+    func importTorrent(_ url: URL) async throws -> Download {
+        guard let db else { throw CocoaError(.fileWriteUnknown) }
+        let token = UUID()
+        let t = try await Task.detached {
+            let scope = url.startAccessingSecurityScopedResource()
+            defer { if scope { url.stopAccessingSecurityScopedResource() } }
+            let root = Torrent.root(token)
+            let local = root.appendingPathComponent("source.torrent")
+            let attrs = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard attrs.isRegularFile == true, attrs.isSymbolicLink != true,
+                  (attrs.fileSize ?? 0) <= 16_777_216 else { throw TorrentError.invalid }
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
             do {
-                let token = UUID()
-                let t = try await Task.detached {
-                    let scope = url.startAccessingSecurityScopedResource()
-                    defer { if scope { url.stopAccessingSecurityScopedResource() } }
-                    let torrent = try Torrent.read(url)
-                    let root = Torrent.root(token)
-                    try FileManager.default.createDirectory(at: root,withIntermediateDirectories:true)
-                    try FileManager.default.copyItem(at:url,to:root.appendingPathComponent("source.torrent"))
-                    return torrent
-                }.value
-                let item = Download(URL(string:"nagi-torrent://local")!,engine:.aria2)
-                item.attempt = token
-                item.name = t.name
-                item.record(t)
-                item.phase = .choosing
-                db?.context.insert(item)
-                items.append(item)
-                save()
-            } catch { message = error.localizedDescription }
+                try FileManager.default.copyItem(at:url,to:local)
+                return try Torrent.read(local)
+            } catch {
+                try? FileManager.default.removeItem(at:root)
+                throw error
+            }
+        }.value
+        let item = Download(URL(string:"nagi-torrent://local")!,engine:.aria2)
+        item.attempt = token
+        item.name = t.name
+        item.record(t)
+        item.phase = .choosing
+        db.context.insert(item)
+        do { try db.context.save() }
+        catch {
+            db.context.delete(item)
+            try? FileManager.default.removeItem(at:Torrent.root(token))
+            throw error
         }
+        items.append(item)
+        return item
     }
 
     func choose(_ item: Download, _ torrent: Torrent) {

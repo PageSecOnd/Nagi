@@ -125,6 +125,22 @@ struct TorrentView: View {
 
     @ViewBuilder func row(_ file: TorrentFile) -> some View {
         let url = folder.appendingPathComponent(file.path)
+        if choosing {
+            Button {
+                if !selected.insert(file.id).inserted { selected.remove(file.id) }
+            } label: {
+                HStack {
+                    FileGlyph(name:file.path)
+                    VStack(alignment:.leading) {
+                        Text(url.lastPathComponent).foregroundStyle(.primary)
+                        Text(Metrics.size(file.size)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName:selected.contains(file.id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(.tint)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        } else {
         HStack {
             FileGlyph(name:file.path)
             VStack(alignment:.leading) {
@@ -135,17 +151,14 @@ struct TorrentView: View {
                 }
             }
             Spacer()
-            if choosing {
-                Button { if !selected.insert(file.id).inserted { selected.remove(file.id) } } label: {
-                    Image(systemName:selected.contains(file.id) ? "checkmark.circle.fill" : "circle")
-                }
-            } else if (item.phase == .completed || library.snapshots[item.attempt]?.files[file.id] == file.size) && selected.contains(file.id) && url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/") {
+            if (item.phase == .completed || library.snapshots[item.attempt]?.files[file.id] == file.size) && selected.contains(file.id) && url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/") {
                 Menu {
                     Button("preview") { preview = url }
                     ShareLink(item:url)
                     Button("export") { export = ExportTarget(id:url) }
                 } label: { Image(systemName:"ellipsis.circle") }
             }
+        }
         }
     }
 }

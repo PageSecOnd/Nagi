@@ -21,6 +21,15 @@ struct Checks {
             try bad.write(to:f)
             precondition((try? Torrent.read(f)) == nil)
         }
+        // Single-file metadata with a final partial piece and non-ASCII filename.
+        let name = "测试.iso"
+        let single = "d4:infod6:lengthi3e4:name" + String(name.utf8.count) + ":" + name + "12:piece lengthi262144e6:pieces20:"
+        let imported = f.appendingPathExtension("torrent")
+        defer { try? FileManager.default.removeItem(at:imported) }
+        try (Data(single.utf8) + Data(Insecure.SHA1.hash(data:payload)) + Data("ee".utf8)).write(to:imported)
+        let parsed = try Torrent.read(imported)
+        precondition(parsed.files.count == 1 && parsed.files[0].id == 1 && parsed.files[0].path == name && parsed.total == 3)
+        print("Single-file torrent import passed")
         print("Magnet, tracker, private multi-file v1, indexes, malformed data and traversal checks passed")
     }
 }

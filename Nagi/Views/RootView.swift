@@ -20,6 +20,10 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scene
     @State private var selected: Page = .transfers
     @State private var importing = false
+    @State private var picked: URL?
+    @State private var parsing = false
+    @State private var imported: Download?
+    @State private var pendingOpen: URL?
     @State private var adding = false
     @State private var preview: URL?
 
@@ -53,12 +57,28 @@ struct RootView: View {
         }
         .quickLookPreview($preview)
         .onOpenURL { url in
-            if url.isFileURL { library.importTorrent(url) }
-            else if let link = Torrent.magnet(url.absoluteString) { library.add(link, choice:.aria2) }
-            else { library.message = tr("badTorrent") }
+            if library.loading { pendingOpen = url } else { open(url) }
         }
-        .fileImporter(isPresented:$importing, allowedContentTypes:[.data]) { result in
-            if case let .success(url) = result { library.importTorrent(url) }
+        .onChange(of: library.loading) { _, loading in
+            if !loading, let url = pendingOpen {
+                pendingOpen = nil
+                open(url)
+            }
+        }
+        .overlay { if parsing { ProgressView("readingTorrent").padding().glassEffect() } }
+        .sheet(isPresented: $importing, onDismiss: {
+            if let url = picked {
+                picked = nil
+                open(url)
+            }
+        }) {
+            TorrentPicker { url in
+                picked = url
+                importing = false
+            }
+        }
+        .sheet(item: $imported) { item in
+            if let torrent = item.manifest { TorrentView(item:item,torrent:torrent) }
         }
         .sheet(isPresented: $adding) { AddView(choice: library.engineChoice) { url, choice in
             selected = .transfers
@@ -75,6 +95,20 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: library.items.count) { old, new in new > old }
     }
 
+    private func open(_ url: URL) {
+        selected = .transfers
+        if url.isFileURL {
+            parsing = true
+            Task {
+                defer { parsing = false }
+                do { imported = try await library.importTorrent(url) }
+                catch { library.message = error.localizedDescription }
+            }
+        } else if let link = Torrent.magnet(url.absoluteString) {
+            library.add(link,choice:.aria2)
+        } else { library.message = tr("badTorrent") }
+    }
+
     private func detail(_ page: Page) -> some View {
         Group {
             switch page {
@@ -87,8 +121,12 @@ struct RootView: View {
         .navigationTitle(tr(page.rawValue))
         .toolbar {
             if page != .settings {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("importTorrent", systemImage:"doc.badge.plus") { importing = true }
+                        .accessibilityIdentifier("importTorrent")
+                        .disabled(parsing)
+                }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Torrent", systemImage:"doc.badge.plus") { importing = true }
                     Button("add", systemImage: "plus") { adding = true }
                         .accessibilityIdentifier("addDownload")
                 }
@@ -109,7 +147,7 @@ struct AddView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://", text: $input, axis: .vertical)
+                    TextField("linkHint", text: $input, axis: .vertical)
                         .lineLimit(2...6).focused($focused)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .keyboardType(.URL).accessibilityIdentifier("linkField")

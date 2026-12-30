@@ -8,7 +8,7 @@
 "add" = "New Download";
 "problem" = "Unable to finish";
 "ok" = "OK";
-"invalid" = "Enter a full HTTP or HTTPS URL without spaces or credentials.";
+"invalid" = "Enter a valid HTTP, HTTPS or BitTorrent v1 magnet link.";
 "insecure" = "HTTP is unencrypted. Check that you trust this source.";
 "privacy" = "Links and query parameters are saved locally for retries. Remove a record to clear its link.";
 "start" = "Start Download";
@@ -131,3 +131,6 @@
 "island" = "Show speed in compact Dynamic Island";
 "showName" = "Show filename on Lock Screen";
 "failureNotify" = "Notify on failure";
+"importTorrent" = "Import Torrent";
+"readingTorrent" = "Reading torrent…";
+"linkHint" = "HTTP, HTTPS or magnet link";
