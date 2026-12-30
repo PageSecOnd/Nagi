@@ -103,15 +103,18 @@ struct Diagnostics: View {
         }
     }
     @ViewBuilder var trackers: some View {
-        let tiers = torrent.trackers + [torrent.extras]
+        let tiers = torrent.trackers + [torrent.extras, torrent.global && !torrent.locked ? library.policy.trackers : []]
         ForEach(tiers.indices,id:\.self) { i in
             ForEach(tiers[i],id:\.self) { s in
                 let u = URL(string:s)
                 VStack(alignment:.leading) {
-                    Text("Tier \(i+1) · " + (u?.scheme ?? "") + "://" + (u?.host ?? "—")).bold()
+                    let scheme: String = u?.scheme ?? ""
+                    let host: String = u?.host ?? "—"
+                    Text("Tier \(i+1) · \(scheme)://\(host)").bold()
                     if torrent.disabled.contains(s) { Text("disabled") }
                     else if let a = snapshot?.trackers[s], a.count == 10 {
-                        Text(tr(["unknown","announcing","working","failed"][a[0]]) + " · ✓ \(a[1]) × \(a[2])")
+                        let title = tr(["unknown","announcing","working","failed"][a[0]])
+                        Text("\(title) · ✓ \(a[1]) × \(a[2])")
                         if a[3] > 0 { Text(Date(timeIntervalSince1970:Double(a[3])),style:.time) }
                         if a[4] >= 0 { Text("\(a[4]) ms") }
                         if a[5] > 0 { Text("Interval \(a[5]) s · Min \(a[6]) s") }
@@ -126,7 +129,9 @@ struct Diagnostics: View {
     var series: [Sample] {
         let start = Date().addingTimeInterval(-Double(range*60))
         if !global { return (library.samples[item.attempt] ?? []).filter { $0.date >= start } }
-        let values = library.samples.values.flatMap { $0.filter { $0.date >= start } }
+        let values = library.samples.values.flatMap { series in
+            Dictionary(grouping:series.filter { $0.date >= start }) { Int($0.date.timeIntervalSince1970/2) }.values.compactMap { $0.last }
+        }
         let groups = Dictionary(grouping:values) { Int($0.date.timeIntervalSince1970/2) }
         return groups.keys.sorted().map { k in
             let a = groups[k]!
@@ -218,6 +223,6 @@ struct PeerDetail: View {
                 if !library.policy.mask { Text(last.raw).textSelection(.enabled) }
             }
             if !last.bits.isEmpty { PieceGrid(maps:[last.bits],count:torrent.count) }
-        }.onChange(of:library.snapshots[token]?.sent) { _,_ in if let p { last = p } }
+        }.onChange(of:library.snapshots[token]?.stamp) { _,_ in if let p { last = p } }
     }
 }

@@ -104,7 +104,7 @@ struct TorrentView: View {
                     catch { library.message = error.localizedDescription }
                 }
             }
-            .onAppear { selected = Set(torrent.chosen); library.inspect(item.attempt,true) }
+            .task { if selected.isEmpty { selected = Set(torrent.chosen) }; library.inspect(item.attempt,true) }
             .onDisappear { library.inspect(item.attempt,false) }
             .navigationTitle(torrent.name)
             .toolbar {
@@ -139,7 +139,7 @@ struct TorrentView: View {
                 Button { if !selected.insert(file.id).inserted { selected.remove(file.id) } } label: {
                     Image(systemName:selected.contains(file.id) ? "checkmark.circle.fill" : "circle")
                 }
-            } else if item.phase == .completed && selected.contains(file.id) && url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/") {
+            } else if (item.phase == .completed || library.snapshots[item.attempt]?.files[file.id] == file.size) && selected.contains(file.id) && url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/") {
                 Menu {
                     Button("preview") { preview = url }
                     ShareLink(item:url)

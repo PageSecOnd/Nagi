@@ -15,7 +15,7 @@ final class Continuation {
     private var previous = ""
     private var defaults: UserDefaults { .standard }
     var allowed: Bool {
-        defaults.bool(forKey:"continued") && (!ProcessInfo.processInfo.isLowPowerMode || defaults.bool(forKey:"lowPower"))
+        defaults.bool(forKey:"continued") && (!ProcessInfo.processInfo.isLowPowerModeEnabled || defaults.bool(forKey:"lowPower"))
     }
     func register() {
         registered = BGTaskScheduler.shared.register(forTaskWithIdentifier:key,using:.main) { raw in
