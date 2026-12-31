@@ -39,7 +39,7 @@ struct PhaseLabel:View {
     let item:Download
     var style:(String,Color,String) {
         if item.phase == .running {
-            if lib.snapshots[item.attempt]?.state == 1 { return ("checkmark.shield",.purple,"checking") }
+            if item.telemetry.checking { return ("checkmark.shield",.purple,"checking") }
             if item.manifest?.metadata == true { return ("magnifyingglass",.accentColor,"resolving") }
         }
         switch item.phase {

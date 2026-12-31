@@ -16,6 +16,9 @@ struct Point:Identifiable {
     var series = 0
 }
 @Observable final class Telemetry {
+    var meter:Meter?
+    var upstream:Int64 = 0
+    var checking = false
     var stream:StreamSnapshot?
     var connections:Int?
     var certificate = [String:String]()

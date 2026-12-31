@@ -3,7 +3,6 @@ import QuickLook
 
 struct Inspector:View {
     let item:Download
-    @Binding var preview:URL?
     @Environment(Desk.self) var desk
     @Environment(Library.self) var lib
     @Environment(\.scenePhase) var scene
@@ -128,7 +127,7 @@ struct Inspector:View {
                 LabeledContent("splits",value:String(s.splits))
                 LabeledContent("minMiB",value:String(s.minMiB))
             }
-            if let t = item.manifest {
+            if item.manifest != nil {
                 Button("diagnostics") { bt = true }
             }
         }.monospacedDigit()
@@ -210,7 +209,7 @@ struct Inspector:View {
             }
         }
         if !entries.isEmpty {
-            ShareLink(item:selected.map { $0.date.ISO860Format()+" "+$0.kind }.joined(separator:"\n"))
+            ShareLink(item:selected.map { $0.date.ISO8601Format()+" "+$0.kind }.joined(separator:"\n"))
             Button("清空事件",role:.destructive) { item.journal = nil; filter = "全部";lib.save() }
         }
     }

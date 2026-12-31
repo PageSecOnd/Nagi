@@ -6,7 +6,9 @@ import SwiftUI
     var selected:UUID?
     var query = ""
     var split = false
-    var add = false, importFile = false, stats = false
+    var add = false
+    var importFile = false
+    var stats = false
     var phase = UserDefaults.standard.string(forKey:"filter06") ?? "全部" { didSet { UserDefaults.standard.set(phase,forKey:"filter06") } }
     var kind = UserDefaults.standard.string(forKey:"kind06") ?? "全部" { didSet { UserDefaults.standard.set(kind,forKey:"kind06") } }
     var sort = UserDefaults.standard.string(forKey:"order06") ?? "队列" { didSet { UserDefaults.standard.set(sort,forKey:"order06") } }
@@ -128,13 +130,13 @@ struct TaskList:View {
             }.opacity(0).accessibilityHidden(true)
         }
         .sheet(item:Binding(get:{ desk.split ? nil : lib.items.first { $0.id == desk.selected } },set:{ if !desk.split { desk.selected = $0?.id } })) { item in
-            NavigationStack { Inspector(item:item,preview:$preview).toolbar {
+            NavigationStack { Inspector(item:item).toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("close") { desk.selected = nil }.keyboardShortcut(.cancelAction) }
             } }
         }
-        .confirmationDialog("移除记录将取消未完成的任务并清除临时数据。已完成文件会保留。",isPresented:Binding(get:{!forgetting.isEmpty},set:{ if !$0 { forgetting = [] } }),titleVisibility:.visible) {
+        .confirmationDialog("移除记录将取消未完成的任务并清除临时数据。已完成文件会保留。",isPresented:Binding(get:{!forgetting.isEmpty},set:{ if !$0 { forgetting = [] } }),titleVisibility:.visible,presenting:forgetting) { records in
             Button("forget",role:.destructive) {
-                for i in forgetting { if desk.selected == i.id { desk.selected = nil }; lib.forget(i) }
+                for i in records { if desk.selected == i.id { desk.selected = nil }; lib.forget(i) }
                 desk.multi.removeAll()
             }
         }
@@ -247,13 +249,19 @@ struct TransferRow:View {
                     VStack(alignment:.leading) { PhaseLabel(item:item); progress }
                 }
                 if !compact && item.phase.occupiesSlot {
-                    let rate = lib.rate(item)
-                    Text(item.engine.title+"   ↓ "+Sea.speed(rate)+(item.manifest == nil ? "   "+Metrics.duration(Metrics.eta(item.received,item.total,Double(rate))) : "   ↑ "+Sea.speed(lib.upload(item))))
+                    Text(statusLine)
                 }
                 if let issue = item.issue { Text(issue).foregroundStyle(.red).lineLimit(2) }
             }.font(.caption).monospacedDigit().foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
         }.sensoryFeedback(.success,trigger:item.state) { _,v in v == "completed" }
         .sensoryFeedback(.selection,trigger:item.state) { _,v in v == "paused" || v == "running" }
+    }
+    var statusLine:String {
+        let rate = lib.rate(item)
+        let down = item.engine.title + "   ↓ " + Sea.speed(rate)
+        if item.manifest != nil { return down + "   ↑ " + Sea.speed(lib.upload(item)) }
+        let eta = Metrics.eta(item.received,item.total,Double(rate))
+        return down + "   " + Metrics.duration(eta)
     }
     var progress:some View { Text(Metrics.size(item.received)+(item.total > 0 ? " / "+Metrics.size(item.total) : "")) }
 }

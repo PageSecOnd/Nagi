@@ -49,9 +49,11 @@ struct FileList:View {
     @AppStorage("fileSort") var sort = 0
     @State var path:[URL] = []
     @State var rows = [DiskItem]()
-    @State var search = "",name = ""
+    @State var search = ""
+    @State var name = ""
     @State var selected = Set<URL>()
-    @State var editing = false,renaming = false
+    @State var editing = false
+    @State var renaming = false
     @State var removing = [URL]()
     @State var target:URL?
     @State var info:ExportTarget?
@@ -68,7 +70,7 @@ struct FileList:View {
         }
     }
     func reload() { selected.removeAll(); revision += 1 }
-    var body:some View {
+    var contents:some View {
         VStack {
             if !path.isEmpty {
                 ScrollView(.horizontal) {
@@ -96,6 +98,9 @@ struct FileList:View {
                 }.padding().glassEffect()
             }
         }
+    }
+    var body:some View {
+        contents
         .overlay { if matches.isEmpty { ContentUnavailableView("emptyFolder",systemImage:"folder").allowsHitTesting(false) } }
         .searchable(text:$search)
         .toolbar {
@@ -129,8 +134,8 @@ struct FileList:View {
                 reload()
             }.disabled(name.isEmpty)
         }
-        .confirmationDialog("删除所选文件和文件夹内的全部内容？",isPresented:Binding(get:{!removing.isEmpty},set:{ if !$0 { removing = [] } }),titleVisibility:.visible) {
-            Button("delete",role:.destructive) { for u in removing { lib.deleteFile(u) };reload() }
+        .confirmationDialog("删除所选文件和文件夹内的全部内容？",isPresented:Binding(get:{!removing.isEmpty},set:{ if !$0 { removing = [] } }),titleVisibility:.visible,presenting:removing) { urls in
+            Button("delete",role:.destructive) { for u in urls { lib.deleteFile(u) };reload() }
         }
         .sheet(item:$info) { f in NavigationStack { Form { FileInfo(url:f.id) }.navigationTitle(f.id.lastPathComponent) } }
         .sheet(item:$exporting) { f in ExportPicker(file:f.id) }

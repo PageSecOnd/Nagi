@@ -35,7 +35,7 @@ struct RootView: View {
     @State var desk = Desk()
     @State var width:CGFloat = 0
     var wide:Bool { size == .regular && width >= 740 }
-    var body: some View {
+    var navigation: some View {
         Group {
             if library.loading {
                 ProgressView("restoring")
@@ -53,7 +53,7 @@ struct RootView: View {
                 } detail: {
                     NavigationStack {
                         if let item = library.items.first(where:{$0.id == desk.selected}) {
-                            Inspector(item:item,preview:$preview).id(item.id)
+                            Inspector(item:item).id(item.id)
                         } else { ContentUnavailableView("选择传输任务",systemImage:"sidebar.right") }
                     }
                 }.navigationSplitViewStyle(.balanced)
@@ -69,6 +69,9 @@ struct RootView: View {
                 }
             }
         }
+    }
+    var workspace:some View {
+        navigation
         .onGeometryChange(for:CGFloat.self) { $0.size.width } action: { width = $0 }
         .tint(contrast == .increased ? Color.blue : Sea.accents.indices.contains(accent) ? Sea.accents[accent] : .blue)
         .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
@@ -91,6 +94,9 @@ struct RootView: View {
             }
         }
         .overlay { if parsing { ProgressView("readingTorrent").padding().glassEffect() } }
+    }
+    var body:some View {
+        workspace
         .sheet(isPresented: $importing, onDismiss: {
             if let url = picked {
                 picked = nil
@@ -110,7 +116,7 @@ struct RootView: View {
             desk.reset()
             library.add(url,choice:choice,settings:settings)
         } }
-        .alert("problem", isPresented: Binding(get: { library.message != nil },
+        .alert("problem", isPresented: Binding<Bool>(get: { library.message != nil },
                                              set: { if !$0 { library.message = nil } })) {
             Button("ok") { library.message = nil }
         } message: { Text(library.message ?? "") }

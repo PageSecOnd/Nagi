@@ -8,11 +8,11 @@ final class Library {
     let traffic = Traffic()
     var network:String { !online ? "offline" : wifi ? "Wi-Fi" : cellular ? "cellular" : "other" }
     func rate(_ item:Download) -> Int64 {
-        guard item.phase == .running, let m = meters[item.id], ProcessInfo.processInfo.systemUptime-m.time < 4 else { return 0 }
+        guard item.phase == .running, let m = item.telemetry.meter, ProcessInfo.processInfo.systemUptime-m.time < 4 else { return 0 }
         return Int64(exactly:m.rate.rounded()) ?? 0
     }
     func upload(_ item:Download) -> Int64 {
-        item.phase.occupiesSlot ? snapshots[item.attempt]?.up ?? 0 : 0
+        item.phase.occupiesSlot ? item.telemetry.upstream : 0
     }
     func sample(_ item:Download) {
         guard active else { return }
@@ -305,6 +305,7 @@ final class Library {
             item.phase = .running
             if !save() { item.phase = .queued; return }
             meters[item.id] = Meter(bytes: item.received, time: ProcessInfo.processInfo.systemUptime)
+            item.telemetry.meter = meters[item.id]
             do {
                 if let t = item.manifest, !t.metadata || item.source.scheme == "magnet" {
                     aria.startBT(item.attempt,item.source,t)
@@ -391,6 +392,7 @@ final class Library {
         case let .newGroup(id):
             if let item = current(id) {
                 item.telemetry.previous = Volume()
+                item.telemetry.upstream = 0
                 item.telemetry.stream = nil
                 item.savedMap = nil
                 item.telemetry.transactions = []
@@ -411,6 +413,8 @@ final class Library {
             guard let item = current(id) else { return }
             if snap.state == 1 && snapshots[id]?.state != 1 { item.log("checking") }
             snapshots[id] = snap
+            item.telemetry.upstream = snap.up
+            item.telemetry.checking = snap.state == 1
             sample(item)
             let rate = Int64(meters[item.id]?.rate ?? 0)
             samples[id,default:[]].append(Sample(down:rate,up:snap.up,connections:snap.connections))
@@ -451,6 +455,7 @@ final class Library {
             meters[item.id] = Meter(bytes: count, time: now, rate: Double(max(0, speed)))
             item.received = count
             item.total = total
+            item.telemetry.meter = meters[item.id]
             sample(item)
             if now - lastFlush > 3 { save(); lastFlush = now }
             return
@@ -477,6 +482,7 @@ final class Library {
             meters[item.id, default: Meter(bytes: item.received, time: now)].sample(count, at: now)
             item.received = count
             item.total = total
+            item.telemetry.meter = meters[item.id]
             sample(item)
             if now - lastFlush > 3 { save(); lastFlush = now }
             return

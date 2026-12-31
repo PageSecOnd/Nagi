@@ -28,7 +28,7 @@ struct MediaFacts:Sendable {
                 if kind == .video {
                     if let s = try? await t.load(.naturalSize) { f.fields["分辨率"] = "\(Int(s.width)) × \(Int(s.height))" }
                     if let fps = try? await t.load(.nominalFrameRate),fps > 0 { f.fields["FPS"] = fps.formatted() }
-                    if t.hasMediaCharacteristic(.containsHDRVideo) { f.fields["HDR"] = "HDR" }
+                    if let characteristics = try? await t.load(.mediaCharacteristics), characteristics.contains(.containsHDRVideo) { f.fields["HDR"] = "HDR" }
                 }
             }
         }

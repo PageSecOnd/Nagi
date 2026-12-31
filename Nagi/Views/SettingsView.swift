@@ -4,7 +4,8 @@ struct SettingsView:View {
     @Environment(Library.self) var lib
     @AppStorage("theme") var theme = 0
     @AppStorage("accent") var accent = 0
-    @State var query = "",space = "—"
+    @State var query = ""
+    @State var space = "—"
     @State var clear = false
     func show(_ s:String) -> Bool { query.isEmpty || s.localizedStandardContains(query) }
     var body:some View {
