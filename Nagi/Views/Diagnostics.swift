@@ -38,7 +38,7 @@ struct Diagnostics: View {
     var body: some View {
         List {
             Picker("diagnostics",selection:$tab) {
-                ForEach(["overview","Peers","trackers","Pieces","stats","network"],id:\.self) { Text(tr($0)).tag($0) }
+                ForEach(["overview","Peers","trackers","Pieces","stats","network"].filter { !torrent.metadata || $0 != "Pieces" },id:\.self) { Text(tr($0)).tag($0) }
             }
             switch tab {
             case "Peers": peerList
@@ -62,18 +62,19 @@ struct Diagnostics: View {
             default:
                 Text(item.name).font(.headline)
                 Text("aria2 · " + tr(item.phase.rawValue))
-                Text(torrent.hash).font(.caption.monospaced()).textSelection(.enabled)
+                if torrent.metadata && item.phase == .running { Text("resolving") }
+                else { Text(torrent.hash).font(.caption.monospaced()).textSelection(.enabled) }
                 let speed = library.meters[item.id]?.rate ?? 0
                 LabeledContent("↓",value:Metrics.size(item.received) + " · " + Metrics.size(Int64(speed)) + "/s")
                 LabeledContent("eta",value:Metrics.duration(Metrics.eta(item.received,item.total,speed)))
                 if let s = snapshot {
                     LabeledContent("↑",value:Metrics.size(s.sent) + " · " + Metrics.size(s.up) + "/s")
                     LabeledContent("ratio",value:item.received > 0 ? String(format:"%.3f",Double(s.sent)/Double(item.received)) : "—")
-                    LabeledContent("connections",value:String(s.connections))
+                    LabeledContent("activeConnections",value:String(s.connections))
                     LabeledContent("Seeder / Peers",value:"\(peers.filter(\.seed).count) / \(peers.count)")
                 }
             }
-        }.navigationTitle(tr(tab)).onAppear { library.inspect(item.attempt,true) }
+        }.navigationTitle(tr(tab))
     }
     @ViewBuilder var peerList: some View {
         TextField("IP · Client · Country",text:$query)
@@ -102,8 +103,17 @@ struct Diagnostics: View {
             }
         }
     }
+    private var trackerTiers: [[String]] {
+        if torrent.metadata {
+            let items = URLComponents(url:item.source,resolvingAgainstBaseURL:false)?.queryItems ?? []
+            let urls = items.filter { $0.name == "tr" }.compactMap(\.value)
+            return Policy.parse(urls.joined(separator:" ")).map { [$0] }
+        }
+        return torrent.trackers + [torrent.extras, torrent.global && !torrent.locked ? library.policy.trackers : []]
+    }
     @ViewBuilder var trackers: some View {
-        let tiers = torrent.trackers + [torrent.extras, torrent.global && !torrent.locked ? library.policy.trackers : []]
+        let tiers = trackerTiers
+        if tiers.allSatisfy({ $0.isEmpty }) { Text("noTrackers") }
         ForEach(tiers.indices,id:\.self) { i in
             ForEach(tiers[i],id:\.self) { s in
                 let u = URL(string:s)

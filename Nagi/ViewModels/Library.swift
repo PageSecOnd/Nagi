@@ -334,7 +334,7 @@ final class Library {
             let rate = Int64(meters[item.id]?.rate ?? 0)
             samples[id,default:[]].append(Sample(down:rate,up:snap.up,connections:snap.connections))
             if samples[id]!.count > 2400 { samples[id]?.removeFirst(120) }
-            if snap.state == 2 && item.phase == .running {
+            if snap.state == 2 && item.phase == .running && item.manifest?.metadata == false {
                 item.phase = .seeding
                 networkChanged()
             }

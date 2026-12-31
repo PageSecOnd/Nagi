@@ -56,6 +56,8 @@
 "sharedLimit" = "The concurrency limit applies immediately across both engines.";
 "segments" = "Multi-connection downloads";
 "connections" = "Connections per server";
+"activeConnections" = "Current connections";
+"noTrackers" = "No trackers supplied for this task";
 "splits" = "Splits per file";
 "minMiB" = "Minimum split size (MiB)";
 "downKiB" = "Download limit (KiB/s)";

@@ -176,11 +176,12 @@ private final class AriaWorker: @unchecked Sendable {
                     emit(.failed(token,URLError(.timedOut).localizedDescription,nil))
                     continue
                 }
-                if job.bt?.metadata == false && state.state == 0 && now - (last[token] ?? 0) > 1.5 {
+                if job.bt != nil && state.state == 0 && now - (last[token] ?? 0) > 1.5 {
                     last[token] = now
                     let value = UserDefaults.standard.double(forKey:"geoEpoch")
                     if epoch != value { geo.removeAll(); epoch = value }
-                    if let raw = nagi_details(job.gid,inspecting.contains(token) ? 1 : 0) {
+                    let detail: Int32 = inspecting.contains(token) ? (job.bt?.metadata == true ? 2 : 1) : 0
+                    if let raw = nagi_details(job.gid,detail) {
                         let snap = Swarm(String(cString:raw),cache:&geo)
                         free(raw)
                         emit(.swarm(token,snap))

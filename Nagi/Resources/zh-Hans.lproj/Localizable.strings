@@ -56,6 +56,8 @@
 "sharedLimit" = "并发数由两个引擎共用，调整后立即生效。";
 "segments" = "分段下载";
 "connections" = "单服务器最大连接数";
+"activeConnections" = "当前连接数";
+"noTrackers" = "此任务未提供 Tracker";
 "splits" = "文件分段数";
 "minMiB" = "最小分段大小 (MiB)";
 "downKiB" = "全局下载上限 (KiB/s)";

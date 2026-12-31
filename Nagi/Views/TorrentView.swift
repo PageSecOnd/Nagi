@@ -104,8 +104,7 @@ struct TorrentView: View {
                     catch { library.message = error.localizedDescription }
                 }
             }
-            .task { if selected.isEmpty { selected = Set(torrent.chosen) }; library.inspect(item.attempt,true) }
-            .onDisappear { library.inspect(item.attempt,false) }
+            .task { if selected.isEmpty { selected = Set(torrent.chosen) } }
             .navigationTitle(torrent.name)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("close") { dismiss() } }
@@ -120,6 +119,9 @@ struct TorrentView: View {
                 }
             }
         }
+        // Keep detailed sampling alive when the list pushes Diagnostics.
+        .onAppear { library.inspect(item.attempt,true) }
+        .onDisappear { library.inspect(item.attempt,false) }
     }
     var grouped: [String:[TorrentFile]] { Dictionary(grouping:files) { ($0.path as NSString).deletingLastPathComponent } }
 

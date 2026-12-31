@@ -24,6 +24,9 @@ int nagi_open(const char *root, int dht4, int dht6) {
         session = aria2::sessionNew({
             {"dir", root}, {"no-conf", "true"}, {"enable-rpc", "false"},
             {"enable-dht", dht4 ? "true":"false"}, {"enable-dht6", dht6 ? "true":"false"},
+            // Motrix has no default bootstrap host for an empty routing table.
+            {"dht-entry-point","dht.transmissionbt.com:6881"},
+            {"dht-entry-point6","dht.transmissionbt.com:6881"},
             {"dht-file-path",std::string(root)+"/dht.dat"},{"dht-file-path6",std::string(root)+"/dht6.dat"},
             {"bt-enable-lpd","false"},
             {"check-certificate", "true"}, {"min-tls-version", "TLSv1.2"},
@@ -163,7 +166,8 @@ char *nagi_details(uint64_t gid, int detail) {
         if (!raw) return nullptr;
         std::string result(raw.get());
         result += "S\t"+std::to_string(h->getUploadLength())+"\t"+std::to_string(h->getUploadSpeed())+"\t"+std::to_string(h->getConnections())+"\n";
-        if (detail) {
+        // Mode 2 inspects magnet peers and trackers before file geometry is known.
+        if (detail == 1) {
             auto bits=h->getBitfield();
             result += "B\t";
             for (unsigned char c:bits) {

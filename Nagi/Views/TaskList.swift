@@ -79,8 +79,22 @@ struct TransferRow: View {
             }
             if let torrent = item.manifest {
                 Button(torrent.metadata ? tr(item.phase == .running ? "resolving" : item.phase.rawValue) : tr("btDetails")) { detail = true }
-                    .buttonStyle(.borderless).disabled(torrent.metadata)
-                    .sheet(isPresented:$detail) { TorrentView(item:item, torrent:torrent) }
+                    .buttonStyle(.borderless).disabled(torrent.metadata && item.source.scheme != "magnet")
+                    .sheet(isPresented:$detail) {
+                        if torrent.metadata {
+                            NavigationStack {
+                                Diagnostics(item:item,torrent:torrent)
+                                    .toolbar {
+                                        ToolbarItem(placement:.cancellationAction) { Button("close") { detail = false } }
+                                    }
+                            }
+                            .onAppear { library.inspect(item.attempt,true) }
+                            .onDisappear { library.inspect(item.attempt,false) }
+                            .onChange(of:item.phase) { if item.phase == .choosing { detail = false } }
+                        } else {
+                            TorrentView(item:item, torrent:torrent)
+                        }
+                    }
             }
             if let date = item.finished {
                 Text(Metrics.size(item.received) + " · " + date.formatted(date: .abbreviated, time: .shortened))
