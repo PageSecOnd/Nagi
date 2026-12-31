@@ -7,7 +7,7 @@ on:
         default: false
         description: Build without Live Activity extension
   push:
-    branches: [main, feature/nagi-0.5.0]
+    branches: [main, feature/nagi-0.6.0]
 permissions:
   contents: read
 concurrency:
@@ -34,6 +34,8 @@ jobs:
           plutil -lint Nagi/App/Info.plist Widget/Info.plist
           xcrun --sdk macosx swiftc -swift-version 6 Nagi/Models/Torrent.swift Nagi/Services/Files.swift Nagi/Utilities/DownloadTools.swift Scripts/TorrentChecks.swift -o "$RUNNER_TEMP/torrent-checks"
           "$RUNNER_TEMP/torrent-checks"
+          xcrun --sdk macosx swiftc -swift-version 6 Nagi/Models/{Torrent,Download,EngineOptions,Inspection,FileCategory,Telemetry,StreamSnapshot}.swift Nagi/Services/Files.swift Nagi/Utilities/DownloadTools.swift Scripts/InspectorChecks.swift -o "$RUNNER_TEMP/inspector-checks"
+          "$RUNNER_TEMP/inspector-checks"
           bash -n Scripts/build-aria2.sh
           bash -n Scripts/build-ipa.sh
       - uses: actions/cache/restore@v4
@@ -53,17 +55,17 @@ jobs:
       - run: bash Scripts/build-ipa.sh --prepared
       - uses: actions/upload-artifact@v4
         with:
-          name: Nagi-0.5.0-unsigned
+          name: Nagi-0.6.0-unsigned
           if-no-files-found: error
           path: |
-            build/Nagi-0.5.0*-unsigned.ipa
-            build/Nagi-0.5.0*-unsigned.ipa.sha256
+            build/Nagi-0.6.0*-unsigned.ipa
+            build/Nagi-0.6.0*-unsigned.ipa.sha256
       - name: Collect corresponding source and upstream license
         run: |
           git archive --format=tar.gz -o build/Nagi-source.tar.gz HEAD
       - uses: actions/upload-artifact@v4
         with:
-          name: Nagi-0.5.0-source
+          name: Nagi-0.6.0-source
           if-no-files-found: error
           path: |
             build/Nagi-source.tar.gz
