@@ -52,7 +52,7 @@ int nagi_limits(int slots, int64_t down, int64_t up) {
 }
 
 uint64_t nagi_add(const char *uri, const char *folder, const char *agent,
-                  int connections, int splits, int minMiB, int retries, int waitSeconds) {
+                  int connections, int splits, int minMiB, int retries, int waitSeconds, int cap, const char *headers) {
     if (!session || connections < 1 || connections > 16 || splits < 1 || splits > 16 ||
         minMiB < 1 || minMiB > 1024 || retries < 0 || retries > 100 ||
         waitSeconds < 0 || waitSeconds > 600) return 0;
@@ -64,9 +64,19 @@ uint64_t nagi_add(const char *uri, const char *folder, const char *agent,
             {"max-resume-failure-tries", "1"}, {"user-agent", agent},
             {"split", std::to_string(splits)}, {"min-split-size", std::to_string(minMiB) + "M"},
             {"max-connection-per-server", std::to_string(connections)},
+            {"max-download-limit", std::to_string(cap) + "K"},
             {"max-tries", std::to_string(retries + 1)}, {"retry-wait", std::to_string(waitSeconds)}
         };
         aria2::A2Gid id = 0;
+        if (*headers) {
+            std::string list(headers);
+            for (size_t start=0; start<list.size();) {
+                auto end=list.find('\n',start);
+                opts.emplace_back("header",list.substr(start,end-start));
+                if (end==std::string::npos) break;
+                start=end+1;
+            }
+        }
         if (aria2::addUri(session, &id, {uri}, opts) < 0) return 0;
         return id;
     } catch (...) { return 0; }
@@ -117,6 +127,7 @@ NagiSnapshot nagi_read(uint64_t gid) {
         result.received = h->getCompletedLength();
         result.total = h->getTotalLength();
         result.speed = h->getDownloadSpeed();
+        result.connections = h->getConnections();
         result.error = h->getErrorCode();
         switch (h->getStatus()) {
             case aria2::DOWNLOAD_ACTIVE:
@@ -179,5 +190,26 @@ char *nagi_details(uint64_t gid, int detail) {
                 result += "F\t"+std::to_string(f.index)+"\t"+std::to_string(f.completedLength)+"\n";
         }
         return strdup(result.c_str());
+    } catch (...) { return nullptr; }
+}
+
+extern "C" char* nagi_stream(aria2::Session*, uint64_t, bool);
+char *nagi_http(uint64_t gid, int detail) {
+    if (!session) return nullptr;
+    try {
+        std::unique_ptr<aria2::DownloadHandle, decltype(&aria2::deleteDownloadHandle)>
+            h(aria2::getDownloadHandle(session,gid),aria2::deleteDownloadHandle);
+        if (!h) return nullptr;
+        std::unique_ptr<char,decltype(&free)> data(nagi_stream(session,gid,detail),free);
+        std::string s = data ? data.get() : "-1\t-1\t-1\n";
+        if (detail && h->getTotalLength()>0 && h->getPieceLength()>0) {
+            auto b=h->getBitfield();
+            s += "B\t"+std::to_string(h->getPieceLength())+"\t"+std::to_string(h->getNumPieces())+"\t";
+            for (unsigned char c:b) {
+                s += "0123456789abcdef"[c>>4];
+                s += "0123456789abcdef"[c&15];
+            }
+        }
+        return strdup(s.c_str());
     } catch (...) { return nullptr; }
 }

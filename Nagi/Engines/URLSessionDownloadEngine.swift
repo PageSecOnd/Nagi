@@ -87,7 +87,16 @@ final class URLSessionDownloadEngine: NSObject, DownloadEngine, URLSessionDownlo
                                 didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                                 totalBytesExpectedToWrite total: Int64) {
         guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)) else { return }
-        MainActor.assumeIsolated { self.onEvent?(.progress(id, totalBytesWritten, total)) }
+        MainActor.assumeIsolated {
+            self.onEvent?(.traffic(id,bytesWritten))
+            self.onEvent?(.progress(id, totalBytesWritten, total))
+        }
+    }
+
+    nonisolated func urlSession(_ session:URLSession,task:URLSessionTask,didFinishCollecting metrics:URLSessionTaskMetrics) {
+        guard let token = task.taskDescription.flatMap(UUID.init(uuidString:)) else { return }
+        let rows = metrics.transactionMetrics.suffix(32).map(Transaction.init)
+        MainActor.assumeIsolated { self.onEvent?(.metrics(token,rows)) }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -105,7 +114,7 @@ final class URLSessionDownloadEngine: NSObject, DownloadEngine, URLSessionDownlo
                     }
                     self.onEvent?(.paused(id, resume))
                 } else {
-                    self.onEvent?(.failed(id, error.localizedDescription, resume))
+                    self.onEvent?(.failed(id, "URLSession \(info.code) · " + error.localizedDescription, resume))
                 }
             }
         }

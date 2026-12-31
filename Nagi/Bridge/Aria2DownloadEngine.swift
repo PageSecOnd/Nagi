@@ -21,6 +21,10 @@ final class Aria2DownloadEngine: DownloadEngine {
         worker.start(token, source.absoluteString, options, slots)
     }
 
+    func startHTTP(_ token:UUID,_ source:URL,_ settings:AriaOptions) {
+        worker.start(token,source.absoluteString,settings.validated,slots)
+    }
+
     func inspect(_ id: UUID, _ enabled: Bool) { worker.inspect(id,enabled) }
     func startBT(_ token: UUID, _ url: URL, _ torrent: Torrent) {
         worker.start(token,url.absoluteString,options,slots,torrent)
@@ -114,7 +118,7 @@ private final class AriaWorker: @unchecked Sendable {
                     } else {
                         gid = nagi_add(url, folder.path, opt.agent, Int32(opt.connections),
                                        Int32(opt.splits), Int32(opt.minMiB),
-                                       Int32(opt.retries), Int32(opt.waitSeconds))
+                                       Int32(opt.retries), Int32(opt.waitSeconds), Int32(opt.taskLimit ?? 0), opt.headers ?? "")
                     }
                     guard gid != 0 else { emit(.failed(token, "aria2.addUri", nil)); return }
                     jobs[token] = Job(gid: gid, bt: torrent)
@@ -176,7 +180,15 @@ private final class AriaWorker: @unchecked Sendable {
                     emit(.failed(token,URLError(.timedOut).localizedDescription,nil))
                     continue
                 }
-                if job.bt != nil && state.state == 0 && now - (last[token] ?? 0) > 1.5 {
+                if (state.state != 0 || now - (last[token] ?? 0) >= 1) {
+                    last[token] = now
+                    if let raw = nagi_http(job.gid, job.bt == nil && (inspecting.contains(token) || state.state != 0) ? 1 : 0) {
+                        let stream = StreamSnapshot(String(cString:raw),total:state.total)
+                        free(raw)
+                        emit(.stream(token,stream,Int(state.connections)))
+                    }
+                }
+                if job.bt != nil && state.state == 0 && last[token] == now {
                     last[token] = now
                     let value = UserDefaults.standard.double(forKey:"geoEpoch")
                     if epoch != value { geo.removeAll(); epoch = value }

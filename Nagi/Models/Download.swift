@@ -31,11 +31,30 @@ final class Download {
         engineRaw == EngineChoice.aria2.rawValue ? .aria2 : .urlSession
     }
     var issue: String?
+    var position:Int?
+    var started:Date?
+    var attempts:Int?
+    var journal:Data?
+    var configuration:Data?
+    var responseData:Data?
+    @Transient var telemetry = Telemetry()
     @Attribute(.externalStorage) var resumeData: Data?
 
     var phase: Phase {
         get { Phase(rawValue: state) ?? .failed }
-        set { state = newValue.rawValue }
+        set {
+            guard state != newValue.rawValue else { return }
+            state = newValue.rawValue
+            log(state)
+            if newValue == .running {
+                if started == nil { started = Date() }
+                attempts = (attempts ?? 0)+1
+                telemetry.series += 1
+            } else if !newValue.occupiesSlot {
+                telemetry.connections = nil
+                if !telemetry.transactions.isEmpty { responseData = try? JSONEncoder().encode(telemetry.transactions) }
+            }
+        }
     }
 
     init(_ url: URL, engine: EngineChoice = .urlSession) {
@@ -48,6 +67,8 @@ final class Download {
         received = 0
         total = -1
         state = Phase.queued.rawValue
+        log("created")
+        log("queued")
     }
 
     func requeue() {

@@ -78,3 +78,35 @@ extern "C" char* nagi_inspect(Session* session, uint64_t gid, bool detail) {
   } catch (...) { return nullptr; }
 }
 }
+
+#include "SegmentMan.h"
+#include "Segment.h"
+#include "PeerStat.h"
+#include "TransferStat.h"
+
+namespace aria2 {
+extern "C" char* nagi_stream(Session* session, uint64_t gid, bool detail) {
+  try {
+    auto& engine = session->context->reqinfo->getDownloadEngine();
+    auto group = engine->getRequestGroupMan()->findGroup(gid);
+    if (!group) return nullptr;
+    auto stat = group->calculateStat();
+    std::ostringstream out;
+    out << stat.sessionDownloadLength << '\t' << stat.sessionUploadLength << '\t'
+        << group->nagiRangeResponses << '\n';
+    auto& manager = group->getSegmentMan();
+    if (detail && manager) {
+      for (auto& entry : manager->nagiEntries()) {
+        auto& part = entry->segment;
+        auto peer = manager->getPeerStat(entry->cuid);
+        out << "S\t" << entry->cuid << '\t' << part->getIndex() << '\t'
+            << part->getPosition() << '\t' << part->getLength() << '\t'
+            << part->getWrittenLength() << '\t' << (peer ? peer->getSessionDownloadLength() : 0) << '\n';
+      }
+    }
+    for (auto& line : group->nagiResponses)
+      out << "R\t" << util::toHex(reinterpret_cast<const unsigned char*>(line.data()),line.size()) << '\n';
+    return strdup(out.str().c_str());
+  } catch (...) { return nullptr; }
+}
+}

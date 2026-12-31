@@ -5,6 +5,34 @@ import UserNotifications
 @MainActor @Observable
 final class Library {
     static let shared = Library()
+    let traffic = Traffic()
+    var network:String { !online ? "offline" : wifi ? "Wi-Fi" : cellular ? "cellular" : "other" }
+    func rate(_ item:Download) -> Int64 {
+        guard item.phase == .running, let m = meters[item.id], ProcessInfo.processInfo.systemUptime-m.time < 4 else { return 0 }
+        return Int64(exactly:m.rate.rounded()) ?? 0
+    }
+    func upload(_ item:Download) -> Int64 {
+        item.phase.occupiesSlot ? snapshots[item.attempt]?.up ?? 0 : 0
+    }
+    func sample(_ item:Download) {
+        guard active else { return }
+        let c = item.telemetry.connections ?? snapshots[item.attempt].map { Int($0.connections) }
+        item.telemetry.record(Point(down:rate(item),up:upload(item),connections:c,progress:item.fraction))
+        if Date().timeIntervalSince(traffic.live.points.last?.date ?? .distantPast) >= 1 {
+            let running = items.filter { $0.phase.occupiesSlot }
+            traffic.live.record(Point(down:running.reduce(0){$0+rate($1)},up:running.reduce(0){$0+upload($1)},connections:nil,progress:nil))
+        }
+    }
+    func reorder(_ rows:[Download],from:IndexSet,to:Int) {
+        var changed = rows
+        changed.move(fromOffsets:from,toOffset:to)
+        let ids = Set(rows.map(\.id))
+        var it = changed.makeIterator()
+        items = items.map { ids.contains($0.id) ? it.next()! : $0 }
+        for (i,item) in items.enumerated() { item.position = i }
+        save()
+        pump()
+    }
     var policy = Policy.load() {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(policy),forKey:"p2p")
@@ -80,10 +108,17 @@ final class Library {
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
+                let previous = self.network
                 self.cellular = path.usesInterfaceType(.cellular)
                 self.wifi = path.usesInterfaceType(.wifi)
                 self.online = path.status == .satisfied
                 self.constrained = path.isConstrained
+                if previous != self.network {
+                    for item in self.items where item.phase.occupiesSlot {
+                        item.log("network",self.network)
+                        item.telemetry.series += 1
+                    }
+                }
                 self.networkChanged()
             }
         }
@@ -111,6 +146,7 @@ final class Library {
     }
 
     func background() {
+        traffic.flush()
         active = false
         UIApplication.shared.isIdleTimerDisabled = false
         save()
@@ -147,9 +183,10 @@ final class Library {
         do {
             try Files.prepare()
             let history = try History()
-            items = try history.load()
+            items = try history.load().sorted { ($0.position ?? Int.max) < ($1.position ?? Int.max) }
             db = history
             for item in items {
+                if let data = item.responseData { item.telemetry.transactions = (try? JSONDecoder().decode([Transaction].self,from:data)) ?? [] }
                 if let data = item.torrentData {
                     item.manifest = try JSONDecoder().decode(Torrent.self,from:data)
                 }
@@ -229,10 +266,11 @@ final class Library {
         pump()
     }
 
-    func add(_ url: URL, choice: EngineChoice) {
+    func add(_ url: URL, choice: EngineChoice, settings:AriaOptions? = nil) {
         let magnet = url.scheme == "magnet"
         let remote = !magnet && url.pathExtension.lowercased() == "torrent"
         let item = Download(url, engine: magnet || remote ? .aria2 : choice.resolved(foreground: active))
+        if item.engine == .aria2 && !magnet && !remote { item.configuration = try? JSONEncoder().encode((settings ?? options).validated) }
         if magnet || remote {
             item.name = magnet ? "Magnet" : item.name
             item.record(Torrent(name:item.name))
@@ -264,6 +302,9 @@ final class Library {
             do {
                 if let t = item.manifest, !t.metadata || item.source.scheme == "magnet" {
                     aria.startBT(item.attempt,item.source,t)
+                } else if item.engine == .aria2 && item.manifest == nil {
+                    if item.configuration == nil { item.configuration = try? JSONEncoder().encode(options.validated) }
+                    aria.startHTTP(item.attempt,item.source,item.settings ?? options)
                 } else {
                     try backend(item).start(item.attempt, source: item.source, resumeData: item.resumeData)
                 }
@@ -328,9 +369,30 @@ final class Library {
     private func handle(_ event: EngineEvent) {
         defer { Continuation.shared.refresh(self) }
         switch event {
+        case let .metrics(id,transactions):
+            guard let item = items.first(where:{$0.attempt == id}) else { return }
+            item.telemetry.transactions = transactions
+            item.responseData = try? JSONEncoder().encode(transactions)
+            if let t = transactions.last { item.log("HTTP",t.status) }
+            save()
+            return
+        case let .traffic(id,n):
+            if let item = current(id) { traffic.add(item,n,0,network) }
+            return
+        case let .stream(id,s,count):
+            guard let item = current(id) else { return }
+            if s.incoming >= 0 {
+                let previous = item.telemetry.previous
+                traffic.add(item,Volume.delta(s.incoming,previous.down),Volume.delta(s.outgoing,previous.up),network)
+                item.telemetry.previous = Volume(down:s.incoming,up:s.outgoing)
+            }
+            item.update(s,count)
+            return
         case let .swarm(id,snap):
             guard let item = current(id) else { return }
+            if snap.state == 1 && snapshots[id]?.state != 1 { item.log("checking") }
             snapshots[id] = snap
+            sample(item)
             let rate = Int64(meters[item.id]?.rate ?? 0)
             samples[id,default:[]].append(Sample(down:rate,up:snap.up,connections:snap.connections))
             if samples[id]!.count > 2400 { samples[id]?.removeFirst(120) }
@@ -370,6 +432,7 @@ final class Library {
             meters[item.id] = Meter(bytes: count, time: now, rate: Double(max(0, speed)))
             item.received = count
             item.total = total
+            sample(item)
             if now - lastFlush > 3 { save(); lastFlush = now }
             return
         case let .checkpoint(id):
@@ -395,6 +458,7 @@ final class Library {
             meters[item.id, default: Meter(bytes: item.received, time: now)].sample(count, at: now)
             item.received = count
             item.total = total
+            sample(item)
             if now - lastFlush > 3 { save(); lastFlush = now }
             return
         case let .ready(id, name):
@@ -412,6 +476,7 @@ final class Library {
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id.uuidString,content:note,trigger:nil),withCompletionHandler:nil)
             }
             item.issue = reason
+            item.log("error",String(reason.prefix(128)).contains("://") ? "—" : String(reason.prefix(128)))
             item.resumeData = resume
             item.phase = .failed
             meters[item.id] = nil
@@ -458,6 +523,7 @@ final class Library {
             }
             return
         }
+        item.log("save")
         let target = Files.available(suggested ?? item.name)
         item.name = target.lastPathComponent
         item.relativePath = "Downloads/" + item.name
@@ -482,6 +548,7 @@ final class Library {
     }
 
     private func complete(_ item: Download) {
+        traffic.flush()
         item.finished = Date()
         item.phase = .completed
         item.resumeData = nil

@@ -129,3 +129,37 @@ def announce(s):
         .replace("complete_ = reply->seeders;", "currentStats().peers=reply->peers.size(); complete_ = currentStats().seeds = reply->seeders;")
         .replace("incomplete_ = reply->leechers;", "incomplete_ = currentStats().leech = reply->leechers;"))
 edit("DefaultBtAnnounce.cc",announce)
+
+# Worker-confined observations. Never retain a socket, URI, cookie or request.
+edit("SegmentMan.h",lambda s:s.replace("public:", """public:
+  const SegmentEntries& nagiEntries() const { return usedSegmentEntries_; }
+""",1))
+edit("RequestGroup.h",lambda s:s.replace("class RequestGroup {\npublic:", """class RequestGroup {
+public:
+  std::vector<std::string> nagiResponses;
+  uint64_t nagiRangeResponses = 0;
+"""))
+edit("HttpRequest.h",lambda s:s.replace("public:", "public:\n  std::string nagiRange;",1))
+edit("HttpRequest.cc",lambda s:s.replace('builtinHds.emplace_back("Range:", rangeHeader);',
+    'nagiRange = rangeHeader; builtinHds.emplace_back("Range:", rangeHeader);'))
+edit("HttpResponseCommand.cc",lambda s:s.replace('#include "HttpHeader.h"', '#include "HttpHeader.h"\n#include <sstream>').replace(
+    'const auto& httpHeader = httpResponse->getHttpHeader();',r"""const auto& httpHeader = httpResponse->getHttpHeader();
+  if (auto* owner = getRequestGroup()) {
+    try {
+      auto& request = httpResponse->getHttpRequest();
+      auto& r = request->getRequest();
+      if (!request->nagiRange.empty()) ++owner->nagiRangeResponses;
+      std::ostringstream line;
+      line << getCuid() << '\t' << r->getMethod() << '\t' << r->getHost()
+           << '\t' << r->getConnectedAddr() << '\t' << r->getConnectedPort()
+           << '\t' << httpHeader->getVersion() << '\t' << httpHeader->getStatusCode()
+           << '\t' << r->getTryCount() << '\t' << r->getRedirectCount() << '\t' << request->nagiRange;
+      for (int field : {HttpHeader::CONTENT_TYPE,HttpHeader::CONTENT_LENGTH,HttpHeader::CONTENT_RANGE,
+          HttpHeader::CONTENT_ENCODING,HttpHeader::LAST_MODIFIED,HttpHeader::ETAG,HttpHeader::CONTENT_DISPOSITION}) {
+        line << '\t' << httpHeader->find(field).substr(0,256);
+      }
+      auto& history = owner->nagiResponses;
+      if (history.size() == 32) history.erase(history.begin());
+      history.push_back(line.str());
+    } catch (...) { /* Observation must not change response handling. */ }
+  }"""))

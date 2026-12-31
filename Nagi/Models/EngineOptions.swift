@@ -19,7 +19,7 @@ enum EngineChoice: String, Codable, CaseIterable, Identifiable {
 
 struct AriaOptions: Codable, Sendable, Equatable {
     static let counts = [1, 2, 4, 8, 16]
-    static let defaultAgent = "Nagi/0.2.0"
+    static let defaultAgent = "Nagi/0.6.0"
     var connections = 4
     var splits = 4
     var minMiB = 4
@@ -28,6 +28,8 @@ struct AriaOptions: Codable, Sendable, Equatable {
     var retries = 4
     var waitSeconds = 3
     var agent = defaultAgent
+    var taskLimit:Int?
+    var headers:String?
 
     var validated: Self {
         var value = self
@@ -39,6 +41,8 @@ struct AriaOptions: Codable, Sendable, Equatable {
         value.retries = min(100, max(0, retries))
         value.waitSeconds = min(600, max(0, waitSeconds))
         let text = agent.trimmingCharacters(in: .whitespaces)
+        value.taskLimit = min(1048576,max(0,taskLimit ?? 0))
+        if !Privacy.allowed(headers ?? "") { value.headers = nil }
         value.agent = !text.isEmpty && text.utf8.count <= 256 && text.utf8.allSatisfy { (32...126).contains($0) }
             ? text : Self.defaultAgent
         return value

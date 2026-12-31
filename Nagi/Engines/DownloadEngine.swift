@@ -1,6 +1,9 @@
 import Foundation
 
 enum EngineEvent: Sendable {
+    case stream(UUID,StreamSnapshot,Int)
+    case metrics(UUID,[Transaction])
+    case traffic(UUID,Int64)
     case progress(UUID, Int64, Int64)
     case ready(UUID, String?)
     case ariaProgress(UUID, Int64, Int64, Int64)
