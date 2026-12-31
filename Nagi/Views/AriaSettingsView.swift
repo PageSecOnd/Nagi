@@ -17,7 +17,6 @@ struct AriaSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        @Bindable var library = library
         Form {
             Section {
                 LabeledContent("kernel", value: Aria2DownloadEngine.version)

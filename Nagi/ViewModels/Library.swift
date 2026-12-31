@@ -132,6 +132,7 @@ final class Library {
     }
 
     func terminate() {
+        traffic.flush()
         active = false
         save()
         aria.terminate()
@@ -295,7 +296,12 @@ final class Library {
             }
         }
         for item in Scheduler.next(items, limit: limit, allowAria: active && !suspending, btLimit: policy.concurrent) {
-            if item.engine == .urlSession { item.attempt = UUID() }
+            if item.engine == .urlSession {
+                item.attempt = UUID()
+                item.telemetry.certificate = [:]
+                item.telemetry.transactions = []
+                item.responseData = nil
+            }
             item.phase = .running
             if !save() { item.phase = .queued; return }
             meters[item.id] = Meter(bytes: item.received, time: ProcessInfo.processInfo.systemUptime)
@@ -369,6 +375,9 @@ final class Library {
     private func handle(_ event: EngineEvent) {
         defer { Continuation.shared.refresh(self) }
         switch event {
+        case let .certificate(id,details):
+            current(id)?.telemetry.certificate = details
+            return
         case let .metrics(id,transactions):
             guard let item = items.first(where:{$0.attempt == id}) else { return }
             item.telemetry.transactions = transactions
@@ -379,6 +388,15 @@ final class Library {
         case let .traffic(id,n):
             if let item = current(id) { traffic.add(item,n,0,network) }
             return
+        case let .newGroup(id):
+            if let item = current(id) {
+                item.telemetry.previous = Volume()
+                item.telemetry.stream = nil
+                item.savedMap = nil
+                item.telemetry.transactions = []
+                item.responseData = nil
+            }
+            return
         case let .stream(id,s,count):
             guard let item = current(id) else { return }
             if s.incoming >= 0 {
@@ -386,7 +404,8 @@ final class Library {
                 traffic.add(item,Volume.delta(s.incoming,previous.down),Volume.delta(s.outgoing,previous.up),network)
                 item.telemetry.previous = Volume(down:s.incoming,up:s.outgoing)
             }
-            item.update(s,count)
+            if item.manifest == nil { item.update(s,count) }
+            else { item.telemetry.connections = count }
             return
         case let .swarm(id,snap):
             guard let item = current(id) else { return }
@@ -476,7 +495,7 @@ final class Library {
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id.uuidString,content:note,trigger:nil),withCompletionHandler:nil)
             }
             item.issue = reason
-            item.log("error",String(reason.prefix(128)).contains("://") ? "—" : String(reason.prefix(128)))
+            item.log("error",reason.hasPrefix("aria2") || reason.hasPrefix("HTTP ") || reason.hasPrefix("URLSession ") ? String(reason.prefix(while: { $0 != "·" }).prefix(40)) : "—")
             item.resumeData = resume
             item.phase = .failed
             meters[item.id] = nil
@@ -570,15 +589,25 @@ final class Library {
         } catch { message = error.localizedDescription }
     }
 
+    private var scan:Task<Void,Never>?
     func refresh() {
-        do {
-            files = try Files.list()
-
-            for item in items where item.phase == .completed {
-                if let url = item.local, !FileManager.default.fileExists(atPath:url.path) { item.relativePath = nil }
-            }
-            save()
-        } catch { message = error.localizedDescription }
+        scan?.cancel()
+        let paths = items.compactMap { $0.phase == .completed ? $0.relativePath : nil }
+        scan = Task {
+            do {
+                let result = try await Task.detached(priority:.utility) {
+                    let files = try Files.list()
+                    let missing = Set(paths.filter { !FileManager.default.fileExists(atPath:URL.documentsDirectory.appending(path:$0).path) })
+                    return (files,missing)
+                }.value
+                guard !Task.isCancelled else { return }
+                files = result.0
+                for item in items where item.phase == .completed {
+                    if let path = item.relativePath,result.1.contains(path) { item.relativePath = nil }
+                }
+                save()
+            } catch { if !Task.isCancelled { message = error.localizedDescription } }
+        }
     }
 
     func relocate(_ file:URL,into folder:URL,name:String) throws {
@@ -597,6 +626,7 @@ final class Library {
             item.relativePath = "Downloads/" + String(target.path.dropFirst(Files.directory.path.count+1)) + String(path.dropFirst(old.count))
             if path == old { item.name = target.lastPathComponent }
         }
+        save()
         refresh()
     }
     func rename(_ file:URL,to name:String) {
@@ -605,7 +635,9 @@ final class Library {
     }
 
     func deleteFile(_ file: URL) {
-        do { try FileManager.default.removeItem(at: file); refresh() }
+        do { guard file.resolvingSymlinksInPath().path.hasPrefix(Files.directory.resolvingSymlinksInPath().path+"/") else { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.removeItem(at:file)
+            refresh() }
         catch { message = error.localizedDescription }
     }
 }

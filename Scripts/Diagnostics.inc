@@ -83,17 +83,27 @@ extern "C" char* nagi_inspect(Session* session, uint64_t gid, bool detail) {
 #include "Segment.h"
 #include "PeerStat.h"
 #include "TransferStat.h"
+#include "DownloadResult.h"
 
 namespace aria2 {
 extern "C" char* nagi_stream(Session* session, uint64_t gid, bool detail) {
   try {
     auto& engine = session->context->reqinfo->getDownloadEngine();
     auto group = engine->getRequestGroupMan()->findGroup(gid);
-    if (!group) return nullptr;
+    if (!group) {
+      auto result = engine->getRequestGroupMan()->findDownloadResult(gid);
+      if (!result) return nullptr;
+      std::ostringstream out;
+      out << result->sessionDownloadLength << '\t' << result->nagiSent << '\t'
+          << result->nagiRangeResponses << '\n';
+      for (auto& line : result->nagiResponses)
+        out << "R\t" << util::toHex(reinterpret_cast<const unsigned char*>(line.data()),line.size()) << '\n';
+      return strdup(out.str().c_str());
+    }
     auto stat = group->calculateStat();
     std::ostringstream out;
     out << stat.sessionDownloadLength << '\t' << stat.sessionUploadLength << '\t'
-        << group->nagiRangeResponses << '\n';
+        << *group->nagiRangeRequests << '\n';
     auto& manager = group->getSegmentMan();
     if (detail && manager) {
       for (auto& entry : manager->nagiEntries()) {

@@ -12,6 +12,8 @@ struct Diagnostics: View {
     @State var range = 5
     @State var global = false
     @State var availability = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @State private var panelWidth:CGFloat = 0
     var snapshot: Swarm? { library.snapshots[item.attempt] }
     var peers: [PeerInfo] { snapshot?.peers ?? [] }
     var filtered: [PeerInfo] {
@@ -46,13 +48,12 @@ struct Diagnostics: View {
             case "Pieces":
                 Toggle("availability",isOn:$availability)
                 let maps = availability ? peers.map(\.bits).filter { !$0.isEmpty } : [snapshot?.bits ?? []]
-                if !availability,let map = PieceMap(torrent.total,Int64(torrent.piece),torrent.count,maps.first ?? []) {
+                if !availability,let map = snapshot?.map {
                     SegmentPanel(map:map,parts:[],paused:item.phase == .paused,live:snapshot?.inflight ?? [])
                 } else {
                     PieceGrid(maps:maps,count:torrent.count,inflight:availability ? [] : snapshot?.inflight ?? [])
                     Text("颜色越深，可用比例越高。大种子按区域采样。").font(.caption)
                 }
-                Text("\(maps.first?.reduce(0) { $0 + $1.nonzeroBitCount } ?? 0) / \(torrent.count)").opacity(availability || maps.first?.isEmpty != false ? 0 : 1)
             case "stats": stats
             case "network":
                 LabeledContent("network",value:library.wifi ? "Wi-Fi" : library.cellular ? tr("cellular") : "—")
@@ -80,6 +81,7 @@ struct Diagnostics: View {
                 }
             }
         }.listStyle(.insetGrouped).navigationTitle(tr(tab))
+        .onGeometryChange(for:CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         .onAppear { library.inspect(item.attempt,true) }
         .onDisappear { library.inspect(item.attempt,false) }
     }
@@ -91,6 +93,11 @@ struct Diagnostics: View {
         Picker("filter",selection:$filter) {
             ForEach(["all","Seeder","Leecher","active","IPv6"],id:\.self) { Text(tr($0)).tag($0) }
         }
+        if horizontal == .regular && panelWidth >= 680 {
+            PeerTable(peers:filtered,mask:library.policy.mask,total:torrent.total,token:item.attempt,torrent:torrent)
+                .frame(height:480).listRowInsets(EdgeInsets())
+        }
+        if filtered.isEmpty { ContentUnavailableView("暂无匹配的已连接节点",systemImage:"network") }
         ForEach(filtered) { p in
             NavigationLink {
                 PeerDetail(token:item.attempt,last:p,torrent:torrent)
@@ -247,5 +254,29 @@ struct PeerDetail: View {
             }
             if !last.bits.isEmpty { PieceGrid(maps:[last.bits],count:torrent.count) }
         }.onChange(of:library.snapshots[token]?.stamp) { _,_ in if let p { last = p } }
+    }
+}
+
+private struct PeerTable:View {
+    let peers:[PeerInfo]
+    let mask:Bool
+    let total:Int64
+    let token:UUID
+    let torrent:Torrent
+    @State private var sort = [KeyPathComparator(\PeerInfo.down,order:.reverse)]
+    var body:some View {
+        Table(peers.sorted(using:sort),sortOrder:$sort) {
+            TableColumn("Client",value:\.client) { p in
+                NavigationLink(p.client) { PeerDetail(token:token,last:p,torrent:torrent) }
+            }
+            TableColumn("IP",value:\.ip) { p in Text(mask ? "•••" : p.endpoint).font(Sea.technical) }
+            TableColumn("Country",value:\.country)
+            TableColumn("↓",value:\.down) { p in Text(Sea.speed(p.down)) }
+            TableColumn("↑",value:\.up) { p in Text(Sea.speed(p.up)) }
+            TableColumn("%",value:\.completed) { p in
+                Text(p.seed ? "Seeder" : Sea.percent(total > 0 ? Double(p.completed)/Double(total) : nil))
+            }
+            TableColumn("ASN") { p in Text(p.geo[1]) }
+        }.monospacedDigit()
     }
 }

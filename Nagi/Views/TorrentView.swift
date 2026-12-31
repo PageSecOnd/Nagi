@@ -16,6 +16,7 @@ struct TorrentView: View {
     @State private var preview: URL?
     @State private var export: ExportTarget?
     @State private var confirm = false
+    @State private var free = "—"
     var folder: URL { Torrent.storage(item.attempt) }
     var choosing: Bool { item.phase == .choosing }
     var files: [TorrentFile] {
@@ -64,8 +65,7 @@ struct TorrentView: View {
                         }
                         let bytes = torrent.files.reduce(Int64(0)) { $0 + (selected.contains($1.id) ? $1.size : 0) }
                         Text("\(selected.count) / \(torrent.files.count) · " + Metrics.size(bytes) + " / " + Metrics.size(torrent.total))
-                        let space = try? URL.documentsDirectory.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
-                        LabeledContent("free",value:Metrics.size(space?.volumeAvailableCapacityForImportantUsage ?? -1))
+                        LabeledContent("free",value:free).task { free = await Sea.space() }
                     } footer: { Text("boundary") }
                 } else if item.phase == .completed {
                     Button("export") { export = ExportTarget(id:folder) }

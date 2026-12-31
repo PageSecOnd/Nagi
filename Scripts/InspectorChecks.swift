@@ -35,6 +35,7 @@ enum Legacy {
 @main struct InspectorChecks {
     @MainActor static func main() throws {
         let map = PieceMap(33,4,9,[0x81,0xff])!
+        precondition(PieceMap(archive:map.archive)?.done == 3 && PieceMap(archive:Data()) == nil)
         precondition(map.done == 3 && map.complete(7) && !map.complete(1))
         precondition(map.span(8) == 32..<33 && map.index(32) == 8 && map.index(33) == nil)
         precondition(map.completed(0..<9) == 3 && map.completed(2..<8) == 1)
@@ -50,6 +51,11 @@ enum Legacy {
         }
         precondition(!Privacy.allowed("Referer: https://example.org/private?token=a"))
         precondition(Privacy.origin(URL(string:"https://example.org/secret?sig=abc")) == "https://example.org")
+        let fields = ["8","GET","example.org","192.0.2.1","443","HTTP/1.1","206","0","0","bytes=4-7","text/plain","4","bytes 4-7/9","","","","","https","81"]
+        let hex = fields.joined(separator:"\t").utf8.map { String(format:"%02x",$0) }.joined()
+        let stream = StreamSnapshot("7\t1\t1\nS\t8\t1\t4\t4\t3\t3\nR\t\(hex)\nB\t4\t3\t80",total:9)
+        precondition(stream.bitmap?.done == 1 && stream.parts.first?.written == 3)
+        precondition(stream.transactions.first?.fields["Content-Range"] == "bytes 4-7/9" && stream.ranges == 1)
         var v = Volume()
         v.add(Volume.delta(10,5),1)
         v.add(Volume.delta(10,10),0)

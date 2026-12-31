@@ -37,6 +37,7 @@ final class Download {
     var journal:Data?
     var configuration:Data?
     var responseData:Data?
+    @Attribute(.externalStorage) var savedMap:Data?
     @Transient var telemetry = Telemetry()
     @Attribute(.externalStorage) var resumeData: Data?
 
@@ -52,6 +53,8 @@ final class Download {
                 telemetry.series += 1
             } else if !newValue.occupiesSlot {
                 telemetry.connections = nil
+                if newValue == .cancelled { savedMap = nil; telemetry.stream = nil }
+                else if let bitmap = telemetry.stream?.bitmap { savedMap = bitmap.archive }
                 if !telemetry.transactions.isEmpty { responseData = try? JSONEncoder().encode(telemetry.transactions) }
             }
         }

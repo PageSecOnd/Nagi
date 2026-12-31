@@ -11,7 +11,6 @@ struct BackgroundSettings: View {
     @AppStorage("showName") var showName = false
     @AppStorage("failureNotify") var failure = false
     var body: some View {
-        @Bindable var library = library
         Form {
             Section {
                 Toggle("continued",isOn:$continued).disabled(!Continuation.shared.registered)

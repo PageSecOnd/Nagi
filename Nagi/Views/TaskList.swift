@@ -25,6 +25,8 @@ struct TaskList:View {
     @AppStorage("reverse06") var reverse = false
     @AppStorage("columns06") var columns = "状态,进度,大小,速度,类型,引擎,ETA,上传,连接,Peers,Seeder,分享率,已下载,添加时间,完成时间"
     @State private var search = false
+    @State private var scrollID:UUID?
+    @AppStorage("nameColumn") var nameWidth = 206.0
     @State private var forgetting = [Download]()
     @State private var width:CGFloat = 0
     let keys = ["名称","状态","类型","进度","大小","已下载","速度","上传","ETA","连接","Peers","Seeder","分享率","引擎","添加时间","完成时间"]
@@ -103,7 +105,7 @@ struct TaskList:View {
                     if lib.items.isEmpty { Button("add") { desk.add.toggle() } }
                     else { Button("清除筛选") { desk.reset() } }
                 }
-            } else if desk.split && mode == 2 && width >= 420 {
+            } else if desk.split && mode == 2 && width >= 350 {
                 table(items)
             } else { list(items) }
             if desk.selecting { batch(items.filter { desk.multi.contains($0.id) }) }
@@ -150,11 +152,10 @@ struct TaskList:View {
         List {
             ForEach(items) { item in
                 HStack {
-                    if desk.selecting { check(item) }
-                    TransferRow(item:item,compact:desk.split && mode == 0)
+                    if desk.selecting { check(item).onTapGesture { pick(item) } }
+                    TransferRow(item:item,compact:desk.split && mode == 0).contentShape(Rectangle()).onTapGesture { pick(item) }.accessibilityAction { pick(item) }
                     if !desk.selecting { Control(item:item).buttonStyle(.borderless).labelStyle(.iconOnly).font(.title2) }
-                }.padding(.vertical,6).contentShape(Rectangle()).onTapGesture { pick(item) }
-                .accessibilityAction { pick(item) }
+                }.padding(.vertical,6)
                 .contextMenu { actions(item) }
                 .swipeActions(edge:.leading) { Control(item:item) }
                 .swipeActions(allowsFullSwipe:false) {
@@ -164,7 +165,11 @@ struct TaskList:View {
                 .moveDisabled(desk.sort != "队列")
                 .listRowBackground(desk.selected == item.id ? Color.accentColor.opacity(0.12) : Color.clear)
             }.onMove { from,to in lib.reorder(items,from:from,to:to) }
-        }.listStyle(.plain).animation(reduced ? nil : .snappy,value:items.count)
+        }.listStyle(.plain)
+        .scrollPosition(id:$scrollID)
+        .onAppear { scrollID = desk.top }
+        .onChange(of:scrollID) { _,v in if let v { desk.top = v } }
+        .animation(reduced ? nil : .snappy,value:items.count)
     }
     func check(_ item:Download) -> some View {
         Image(systemName:desk.multi.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint)
@@ -190,6 +195,7 @@ struct TaskList:View {
             if desk.split {
                 Picker("布局",selection:$mode) { Text("紧凑").tag(0);Text("详细").tag(1);Text("表格 · 需宽栏").tag(2) }
                 Menu("显示列") {
+                    Stepper("名称宽度 \(Int(nameWidth))",value:$nameWidth,in:144...480,step:24)
                     ForEach(Array(keys.dropFirst()),id:\.self) { k in
                         Toggle(k,isOn:Binding(get:{visible.contains(k)},set:{ enabled in
                             var a = Array(visible.dropFirst()).filter { $0 != k }
@@ -209,7 +215,7 @@ struct TaskList:View {
                     ForEach(items) { item in
                         HStack {
                             ForEach(visible,id:\.self) { k in
-                                Text(field(item,k)).lineLimit(1).truncationMode(.middle).frame(width:k == "名称" ? 206 : 112,alignment:.leading)
+                                Text(field(item,k)).lineLimit(1).truncationMode(.middle).frame(width:k == "名称" ? nameWidth : 112,alignment:.leading)
                             }
                         }.padding(10).background(desk.multi.contains(item.id) || item.id == desk.selected ? Color.accentColor.opacity(0.13) : .clear)
                         .contentShape(Rectangle()).hoverEffect(.highlight).onTapGesture { pick(item) }.contextMenu { actions(item) }
@@ -218,7 +224,7 @@ struct TaskList:View {
                 } header: {
                     HStack { ForEach(visible,id:\.self) { k in
                         Button(k + (desk.sort == k ? (reverse ? " ↑":" ↓") : "")) { if desk.sort == k { reverse.toggle() }; desk.sort = k }
-                            .frame(width:k == "名称" ? 206 : 112,alignment:.leading)
+                            .frame(width:k == "名称" ? nameWidth : 112,alignment:.leading)
                     } }.padding(10).background(.background)
                 }
             }

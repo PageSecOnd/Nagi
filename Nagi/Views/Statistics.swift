@@ -25,6 +25,9 @@ struct RateChart:View {
                 if data.contains(where:{$0.connections != nil}) { Text("连接").tag(1) }
                 if data.contains(where:{$0.progress != nil}) { Text("进度 %").tag(2) }
             }
+            if trace.samples > 0 {
+                LabeledContent("采样平均 / 峰值",value:Sea.speed(Int64(trace.mean))+" / "+Sea.speed(trace.peak))
+            }
             if data.isEmpty { Text("等待传输样本").foregroundStyle(.secondary) }
             else {
                 Chart {

@@ -84,6 +84,7 @@ struct Sample: Sendable {
 }
 struct Swarm: Sendable {
     let stamp = Date()
+    var map:PieceMap?
     var state = 0, dht = -1, dht6 = -1, port = 0
     var sent: Int64 = 0, up: Int64 = 0, connections: Int64 = 0
     var peers = [PeerInfo]()

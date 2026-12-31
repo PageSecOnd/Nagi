@@ -7,6 +7,7 @@ struct StreamSnapshot:Sendable {
     var ranges = -1
     var incoming:Int64 = -1, outgoing:Int64 = -1
     var time = ProcessInfo.processInfo.systemUptime
+    init(_ map:PieceMap) { bitmap = map }
     init(_ raw:String,total:Int64) {
         for line in raw.split(separator:"\n") {
             let a = line.split(separator:"\t",omittingEmptySubsequences:false).map(String.init)
@@ -20,13 +21,14 @@ struct StreamSnapshot:Sendable {
                 }
             case "R" where a.count == 2:
                 let r = String(decoding:unhex(a[1]),as:UTF8.self).split(separator:"\t",omittingEmptySubsequences:false).map(String.init)
-                guard r.count == 17 else { continue }
+                guard r.count == 19 else { continue }
                 var t = Transaction()
-                t.command = r[0]; t.method = r[1]; t.host = r[2]; t.ip = r[3]; t.port = r[4]
+                t.command = r[0]; t.method = r[1]; t.host = r[17]+"://"+r[2]; t.ip = r[3]; t.port = r[4]
                 t.version = r[5]; t.status = r[6]
                 t.fields = ["Try":r[7],"Redirects":r[8]]
                 if !r[9].isEmpty { t.fields["Range"] = r[9] }
-                for (key,value) in zip(Privacy.fields,r.dropFirst(10)) where !value.isEmpty { t.fields[key] = Privacy.header(key,value) }
+                for (key,value) in zip(Privacy.fields,r[10..<17]) where !value.isEmpty { t.fields[key] = Privacy.header(key,value) }
+                t.durations["发送排队至响应头"] = Double(r[18])
                 transactions.append(t)
             default:
                 if a.count == 3 { incoming = Int64(a[0]) ?? -1; outgoing = Int64(a[1]) ?? -1; ranges = Int(a[2]) ?? -1 }

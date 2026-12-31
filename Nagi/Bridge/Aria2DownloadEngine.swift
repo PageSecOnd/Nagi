@@ -121,6 +121,8 @@ private final class AriaWorker: @unchecked Sendable {
                                        Int32(opt.retries), Int32(opt.waitSeconds), Int32(opt.taskLimit ?? 0), opt.headers ?? "")
                     }
                     guard gid != 0 else { emit(.failed(token, "aria2.addUri", nil)); return }
+                    last[token] = nil
+                    emit(.newGroup(token))
                     jobs[token] = Job(gid: gid, bt: torrent)
                 }
                 schedule()
@@ -180,7 +182,8 @@ private final class AriaWorker: @unchecked Sendable {
                     emit(.failed(token,URLError(.timedOut).localizedDescription,nil))
                     continue
                 }
-                if (state.state != 0 || now - (last[token] ?? 0) >= 1) {
+                let sampling = state.state != 0 || now - (last[token] ?? 0) >= 1
+                if sampling {
                     last[token] = now
                     if let raw = nagi_http(job.gid, job.bt == nil && (inspecting.contains(token) || state.state != 0) ? 1 : 0) {
                         let stream = StreamSnapshot(String(cString:raw),total:state.total)
@@ -188,13 +191,15 @@ private final class AriaWorker: @unchecked Sendable {
                         emit(.stream(token,stream,Int(state.connections)))
                     }
                 }
-                if job.bt != nil && state.state == 0 && last[token] == now {
-                    last[token] = now
+                if job.bt != nil && state.state == 0 && sampling {
                     let value = UserDefaults.standard.double(forKey:"geoEpoch")
                     if epoch != value { geo.removeAll(); epoch = value }
                     let detail: Int32 = inspecting.contains(token) ? (job.bt?.metadata == true ? 2 : 1) : 0
                     if let raw = nagi_details(job.gid,detail) {
-                        let snap = Swarm(String(cString:raw),cache:&geo)
+                        var snap = Swarm(String(cString:raw),cache:&geo)
+                        if let torrent = job.bt,!snap.bits.isEmpty {
+                            snap.map = PieceMap(torrent.total,Int64(torrent.piece),torrent.count,snap.bits)
+                        }
                         free(raw)
                         emit(.swarm(token,snap))
                     }

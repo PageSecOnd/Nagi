@@ -31,7 +31,7 @@ struct AddView:View {
                     TextField("linkHint",text:$input,axis:.vertical).lineLimit(3...8).focused($focused)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.default).accessibilityIdentifier("linkField")
                     PasteButton(payloadType:String.self) { strings in input = strings.joined(separator:"\n") }
-                    Button("importTorrent",systemImage:"doc.badge.plus") { dismiss();desk.importFile.toggle() }
+                    Button("importTorrent",systemImage:"doc.badge.plus") { desk.importFile.toggle() }
                 } footer: {
                     if lines.count != links.count { Text("invalid").foregroundStyle(.red) }
                     else if links.contains(where:{$0.scheme == "http"}) { Text("insecure") }
@@ -56,7 +56,7 @@ struct AddView:View {
                         Stepper("重试间隔 \(draft.waitSeconds) s",value:$draft.waitSeconds,in:0...600)
                         TextField("User-Agent",text:$draft.agent).textInputAutocapitalization(.never)
                         TextField("Headers",text:$headers,axis:.vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Text("每行一个字段。仅支持 Accept、Accept-Language、Cache-Control 和 HTTPS 根地址 Referer。重定向时可能转发，请勿输入凭据。").font(.caption).foregroundStyle(Privacy.allowed(headers) ? Color.secondary : .red)
+                        Text("每行一个字段。仅支持 Accept、Accept-Language、Cache-Control 和 HTTPS 根地址 Referer。重定向后不附加自定义字段，请勿输入凭据。").font(.caption).foregroundStyle(Privacy.allowed(headers) ? Color.secondary : .red)
                     }
                 }
                 Button {

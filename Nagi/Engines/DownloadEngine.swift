@@ -1,7 +1,9 @@
 import Foundation
 
 enum EngineEvent: Sendable {
+    case newGroup(UUID)
     case stream(UUID,StreamSnapshot,Int)
+    case certificate(UUID,[String:String])
     case metrics(UUID,[Transaction])
     case traffic(UUID,Int64)
     case progress(UUID, Int64, Int64)

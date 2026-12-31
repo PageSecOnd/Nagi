@@ -15,6 +15,17 @@ struct PieceMap: Sendable {
         let tail = (8-count%8)%8
         done = bytes.dropLast().reduce(0) { $0+$1.nonzeroBitCount } + (bytes.last! >> tail).nonzeroBitCount
     }
+    var archive:Data {
+        var data = Data("\(total) \(width) \(count)\n".utf8)
+        data.append(contentsOf:bytes)
+        return data
+    }
+    init?(archive:Data) {
+        guard let line = archive.prefix(96).firstIndex(of:10) else { return nil }
+        let keys = String(decoding:archive[..<line],as:UTF8.self).split(separator:" ").compactMap { Int64($0) }
+        guard keys.count == 3,let length = Int(exactly:keys[2]) else { return nil }
+        self.init(keys[0],keys[1],length,Array(archive[(line+1)...]))
+    }
     func complete(_ i:Int) -> Bool {
         i >= 0 && i < count && bytes[i/8] & (0x80 >> (i%8)) != 0
     }

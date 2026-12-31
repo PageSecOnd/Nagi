@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 @MainActor
 final class URLSessionDownloadEngine: NSObject, DownloadEngine, URLSessionDownloadDelegate {
@@ -91,6 +92,23 @@ final class URLSessionDownloadEngine: NSObject, DownloadEngine, URLSessionDownlo
             self.onEvent?(.traffic(id,bytesWritten))
             self.onEvent?(.progress(id, totalBytesWritten, total))
         }
+    }
+
+    // Inspect a supplied chain only. Leave evaluation and authentication to the OS.
+    nonisolated func urlSession(_ session:URLSession,task:URLSessionTask,didReceive challenge:URLAuthenticationChallenge,
+                                completionHandler:@escaping @Sendable (URLSession.AuthChallengeDisposition,URLCredential?) -> Void) {
+        defer { completionHandler(.performDefaultHandling,nil) }
+        guard let token = task.taskDescription.flatMap(UUID.init(uuidString:)),
+              let trust = challenge.protectionSpace.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else { return }
+        var details:[String:String] = ["TLS Host":challenge.protectionSpace.host]
+        details["证书主体"] = SecCertificateCopySubjectSummary(leaf) as String?
+        if chain.count > 1 { details["上级证书"] = SecCertificateCopySubjectSummary(chain[1]) as String? }
+        if let start = SecCertificateCopyNotValidBeforeDate(leaf) { details["有效期始"] = (start as Date).formatted() }
+        if let end = SecCertificateCopyNotValidAfterDate(leaf) { details["有效期止"] = (end as Date).formatted() }
+        let event = EngineEvent.certificate(token,details)
+        MainActor.assumeIsolated { self.onEvent?(event) }
     }
 
     nonisolated func urlSession(_ session:URLSession,task:URLSessionTask,didFinishCollecting metrics:URLSessionTaskMetrics) {

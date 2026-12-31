@@ -13,6 +13,8 @@ struct Inspector:View {
     @State var filter = "全部"
     @State var confirm = false
     @State var sampling:UUID?
+    @State private var archived:PieceMap?
+    @State private var showOrigin = false
     var tabs:[String] {
         var a = ["overview"]
         if item.manifest != nil { a.append("btDetails") }
@@ -41,15 +43,17 @@ struct Inspector:View {
             }
             switch desk.tab {
             case "segments":
-                if let map = trace.stream?.bitmap {
+                if let map = trace.stream?.bitmap ?? (item.phase.occupiesSlot || item.phase == .cancelled ? nil : archived) {
                     SegmentPanel(map:map,parts:item.phase.occupiesSlot ? trace.stream?.parts ?? [] : [],paused:item.phase == .paused)
                 } else { Text("暂无内核位图。未知长度或尚无快照时仅显示总体进度。") }
-            case "activeConnections","network":
+            case "activeConnections":
+                connections
+            case "network":
                 network
             case "事件": events
             case "stats": RateChart(trace:trace)
             case "btDetails":
-                if let t = item.manifest { Button("diagnostics") { bt = true } }
+                if item.manifest != nil { Button("diagnostics") { bt = true } }
             case "files":
                 if let url = item.local,item.phase == .completed { FileInfo(url:url) }
                 else if let t = item.manifest,!t.metadata { Button("files") { torrentSheet = true } }
@@ -83,9 +87,15 @@ struct Inspector:View {
                 NavigationStack { Diagnostics(item:item,torrent:t).toolbar { ToolbarItem(placement:.cancellationAction) { Button("close") { bt = false } } } }
             }
         }
+        .task(id:item.state) {
+            archived = nil
+            if !item.phase.occupiesSlot,let data = item.savedMap {
+                archived = await Task.detached { PieceMap(archive:data) }.value
+            }
+        }
         .quickLookPreview($file)
         .onAppear { sync(); if !tabs.contains(desk.tab) { desk.tab = "overview" } }
-        .onChange(of:scene) { sync() }
+        .onChange(of:scene) { showOrigin = false;sync() }
         .onChange(of:item.attempt) { sync() }
         .onDisappear { if let sampling { lib.inspect(sampling,false) }; sampling = nil }
     }
@@ -134,13 +144,52 @@ struct Inspector:View {
         }
         if !trace.points.isEmpty { RateChart(trace:trace) }
     }
+    @ViewBuilder var connections:some View {
+        if let count = trace.connections { LabeledContent("activeConnections",value:String(count)) }
+        if item.engine == .aria2,item.phase.occupiesSlot,let stream = trace.stream {
+            Section("按 CUID 关联的已分配分段") {
+                ForEach(stream.parts) { part in
+                    VStack(alignment:.leading,spacing:6) {
+                        Text("CUID \(part.command) · #\(part.index)").font(.headline)
+                        if let transaction = trace.transactions.last(where:{$0.command == String(part.command)}) {
+                            Text(transaction.host+" · "+transaction.version)
+                            Text(transaction.ip+" "+transaction.port).font(Sea.technical)
+                            if let range = transaction.fields["Range"] { Text(range).font(Sea.technical) }
+                        }
+                        Text(Metrics.size(part.received)+" · "+(part.speed.map(Sea.speed) ?? "—"))
+                    }
+                }
+            }
+            Text("CUID 为命令编号。同一连接可依次服务多个分段。").font(.caption).foregroundStyle(.secondary)
+        }
+        Section("最近事务 · 非实时套接字") {
+            if trace.transactions.isEmpty { Text("暂无事务数据") }
+            ForEach(trace.transactions.reversed()) { row in TransactionView(row:row) }
+        }
+    }
     @ViewBuilder var network:some View {
         Section {
             LabeledContent("原始来源",value:Privacy.origin(item.source))
+            Button(showOrigin ? "隐藏参数" : "显示完整原始链接（可能含凭据）") { showOrigin.toggle() }
+            if showOrigin { Text(item.source.absoluteString).font(Sea.technical).textSelection(.enabled).privacySensitive() }
             LabeledContent("network",value:lib.network)
             if let n = trace.connections { LabeledContent("activeConnections",value:String(n)) }
-            if let n = trace.stream?.ranges,n >= 0 { LabeledContent("Range 响应次数",value:String(n)) }
+            if let n = trace.stream?.ranges,n >= 0 { LabeledContent("Range 请求入队次数",value:String(n)) }
+            if let last = trace.transactions.last {
+                LabeledContent("最近响应来源",value:last.host)
+                let evidence = trace.transactions.contains { $0.status == "206" && $0.fields["Content-Range"] != nil }
+                let accepts = last.fields["Accept-Ranges"]?.lowercased()
+                LabeledContent("Range",value:evidence ? "206 · 已确认" : accepts ?? tr("unknown"))
+                if item.engine == .urlSession { LabeledContent("重定向链中的额外事务",value:String(max(0,trace.transactions.count-1))) }
+            }
             if item.engine == .urlSession { Text("系统管理连接，事务指标在系统回调后显示。") }
+        }
+        if !trace.certificate.isEmpty {
+            Section("TLS · 系统提供的证书链") {
+                ForEach(trace.certificate.keys.sorted(),id:\.self) { key in
+                    LabeledContent(key,value:trace.certificate[key] ?? "")
+                }
+            }
         }
         Section("最近的 HTTP 事务 · 最多 32 条") {
             if trace.transactions.isEmpty { Text("暂无响应记录") }

@@ -37,6 +37,7 @@ struct SegmentPanel:View {
             HStack {
                 Label("完成",systemImage:"square.fill").foregroundStyle(.tint)
                 Label(paused ? "暂停":"已分配",systemImage:"square.fill").foregroundStyle(.orange)
+                if live == nil && !grid { Label("已写入",systemImage:"square.fill").foregroundStyle(.teal) }
                 Label("未完成",systemImage:"square").foregroundStyle(.secondary)
             }.font(.caption)
             Picker("缩放",selection:$zoom) { ForEach([1,4,16,64,256],id:\.self) { Text("×\($0)").tag($0) } }

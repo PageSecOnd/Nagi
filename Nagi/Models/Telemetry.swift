@@ -18,6 +18,7 @@ struct Point:Identifiable {
 @Observable final class Telemetry {
     var stream:StreamSnapshot?
     var connections:Int?
+    var certificate = [String:String]()
     var transactions:[Transaction] = []
     var points = [Point]()
     var peak:Int64 = 0
@@ -76,7 +77,7 @@ extension Download {
         var s = value
         let trace = telemetry
         if let old = trace.stream {
-            if s.bitmap == nil { s.bitmap = old.bitmap }
+            if s.bitmap == nil && !old.parts.isEmpty { s.bitmap = old.bitmap }
             let delta = s.time-old.time
             for i in s.parts.indices {
                 if let p = old.parts.first(where:{$0.id == s.parts[i].id}), delta > 0.1 {
@@ -89,6 +90,15 @@ extension Download {
         if s.parts.count > 1 && (trace.stream?.parts.count ?? 0) < 2 { log("segments",String(s.parts.count)) }
         if !s.transactions.isEmpty {
             if trace.transactions.isEmpty { log("HTTP",s.transactions[0].status) }
+            if let retry = Int(s.transactions.last?.fields["Try"] ?? ""), retry > (Int(trace.transactions.last?.fields["Try"] ?? "0") ?? 0) {
+                log("retry",String(retry))
+            }
+            for i in s.transactions.indices where i < trace.transactions.count {
+                let old = trace.transactions[i]
+                if old.command == s.transactions[i].command && old.host == s.transactions[i].host {
+                    s.transactions[i].id = old.id
+                }
+            }
             trace.transactions = s.transactions
         }
         trace.stream = s

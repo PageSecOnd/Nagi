@@ -25,6 +25,7 @@ struct RootView: View {
     @State private var imported: Download?
     @State private var pendingOpen: URL?
     @State private var adding = false
+    @State var importPending = false
     @State private var preview: URL?
 
     @Environment(\.horizontalSizeClass) var size
@@ -48,7 +49,7 @@ struct RootView: View {
                 NavigationSplitView {
                     sidebar.navigationSplitViewColumnWidth(min:180,ideal:210,max:280)
                 } content: {
-                    detail(.transfers).navigationSplitViewColumnWidth(min:285,ideal:390,max:850)
+                    detail(.transfers).navigationSplitViewColumnWidth(min:285,ideal:455,max:900)
                 } detail: {
                     NavigationStack {
                         if let item = library.items.first(where:{$0.id == desk.selected}) {
@@ -69,15 +70,14 @@ struct RootView: View {
             }
         }
         .onGeometryChange(for:CGFloat.self) { $0.size.width } action: { width = $0 }
-        .environment(desk)
         .tint(contrast == .increased ? Color.blue : Sea.accents.indices.contains(accent) ? Sea.accents[accent] : .blue)
         .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
         .background {
-            Button("settings") { selected = .settings }.keyboardShortcut(",",modifiers:.command).hidden()
+            Button("settings") { selected = .settings }.keyboardShortcut(",",modifiers:.command).opacity(0).accessibilityHidden(true)
         }
         .onChange(of:wide) { _,v in desk.split = v }
         .onChange(of:desk.add) { adding = true }
-        .onChange(of:desk.importFile) { importing = true }
+        .onChange(of:desk.importFile) { importPending = true;adding = false }
         .onChange(of:desk.stats) { selected = .stats }
         .sensoryFeedback(.error,trigger:library.message) { _,v in v != nil }
         .quickLookPreview($preview)
@@ -105,7 +105,7 @@ struct RootView: View {
         .sheet(item: $imported) { item in
             if let torrent = item.manifest { TorrentView(item:item,torrent:torrent) }
         }
-        .sheet(isPresented: $adding) { AddView(choice:library.engineChoice,draft:library.options) { url,choice,settings in
+        .sheet(isPresented: $adding,onDismiss:{ if importPending { importPending = false;importing = true } }) { AddView(choice:library.engineChoice,draft:library.options) { url,choice,settings in
             selected = .transfers
             desk.reset()
             library.add(url,choice:choice,settings:settings)
@@ -118,6 +118,7 @@ struct RootView: View {
             if phase == .active && !library.loading { library.refresh() }
             if phase == .background { library.save() }
         }
+        .environment(desk)
         .sensoryFeedback(.success, trigger: library.items.count) { old, new in new > old }
     }
 

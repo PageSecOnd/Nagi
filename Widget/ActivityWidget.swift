@@ -40,7 +40,7 @@ struct NagiLive: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Label("\(state.count)",systemImage:"arrow.down.circle") }
                 DynamicIslandExpandedRegion(.trailing) { Text(context.isStale ? "—" : state.rate).monospacedDigit() }
-                DynamicIslandExpandedRegion(.center) { Text(stale ? "等待更新" : state.status).font(.caption) }
+                DynamicIslandExpandedRegion(.center) { Text(context.isStale ? "等待更新" : state.status).font(.caption) }
                 DynamicIslandExpandedRegion(.bottom) {
                     LiveLine(state:state,stale:context.isStale).padding(.horizontal,4)
                 }

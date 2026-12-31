@@ -137,7 +137,7 @@ edit("SegmentMan.h",lambda s:s.replace("public:", """public:
 edit("RequestGroup.h",lambda s:s.replace("class RequestGroup {\npublic:", """class RequestGroup {
 public:
   std::vector<std::string> nagiResponses;
-  uint64_t nagiRangeResponses = 0;
+  std::shared_ptr<uint64_t> nagiRangeRequests = std::make_shared<uint64_t>(0);
 """))
 edit("HttpRequest.h",lambda s:s.replace("public:", "public:\n  std::string nagiRange;",1))
 edit("HttpRequest.cc",lambda s:s.replace('builtinHds.emplace_back("Range:", rangeHeader);',
@@ -148,7 +148,7 @@ edit("HttpResponseCommand.cc",lambda s:s.replace('#include "HttpHeader.h"', '#in
     try {
       auto& request = httpResponse->getHttpRequest();
       auto& r = request->getRequest();
-      if (!request->nagiRange.empty()) ++owner->nagiRangeResponses;
+
       std::ostringstream line;
       line << getCuid() << '\t' << r->getMethod() << '\t' << r->getHost()
            << '\t' << r->getConnectedAddr() << '\t' << r->getConnectedPort()
@@ -158,8 +158,30 @@ edit("HttpResponseCommand.cc",lambda s:s.replace('#include "HttpHeader.h"', '#in
           HttpHeader::CONTENT_ENCODING,HttpHeader::LAST_MODIFIED,HttpHeader::ETAG,HttpHeader::CONTENT_DISPOSITION}) {
         line << '\t' << httpHeader->find(field).substr(0,256);
       }
+      line << '\t' << r->getProtocol() << '\t'
+           << std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now()-request->nagiSent).count();
       auto& history = owner->nagiResponses;
       if (history.size() == 32) history.erase(history.begin());
       history.push_back(line.str());
     } catch (...) { /* Observation must not change response handling. */ }
+  }"""))
+
+# Preserve bounded response observations when the group leaves the active queue.
+edit("DownloadResult.h",lambda s:s.replace("struct DownloadResult {","""struct DownloadResult {
+  std::vector<std::string> nagiResponses;
+  uint64_t nagiRangeResponses = 0;
+  int64_t nagiSent = 0;"""))
+edit("RequestGroup.cc",lambda s:s.replace("res->sessionDownloadLength = st.sessionDownloadLength;", """res->sessionDownloadLength = st.sessionDownloadLength;
+  res->nagiSent = st.sessionUploadLength;
+  res->nagiResponses = nagiResponses;
+  res->nagiRangeResponses = *nagiRangeRequests;"""))
+edit("HttpRequest.h", lambda s:"#include <chrono>\n"+s.replace("std::string nagiRange;","std::string nagiRange;\n  std::chrono::steady_clock::time_point nagiSent;\n  std::shared_ptr<uint64_t> nagiRangeRequests;"))
+edit("HttpConnection.cc",lambda s:s.replace("socketBuffer_.pushStr(std::move(request));", """httpRequest->nagiSent = std::chrono::steady_clock::now();
+  if (httpRequest->nagiRangeRequests && !httpRequest->nagiRange.empty()) ++*httpRequest->nagiRangeRequests;
+  socketBuffer_.pushStr(std::move(request));"""))
+
+edit("HttpRequestCommand.cc",lambda s:s.replace("httpRequest->addHeader(option->get(PREF_HEADER));","""httpRequest->nagiRangeRequests = rg->nagiRangeRequests;
+  if (req->getCurrentUri() == req->getUri() && !req->getRedirectCount()) {
+    httpRequest->addHeader(option->get(PREF_HEADER));
   }"""))
