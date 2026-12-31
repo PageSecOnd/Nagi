@@ -95,7 +95,7 @@ final class Continuation {
             job.progress.completedUnitCount = known && total > 0 ? Int64(min(10000,10000*done/total)) : 0
         }
         #if NAGI_ENABLE_LIVE_ACTIVITY
-        let active = lib.items.filter { $0.phase == .running }
+        let active = lib.items.filter { $0.phase == .running || $0.phase == .seeding }
         let paused = active.isEmpty ? lib.items.filter { $0.phase == .paused } : []
         let rows = active.isEmpty ? paused : active
         let old = Activity<NagiAttributes>.activities.first?.id
@@ -104,13 +104,18 @@ final class Continuation {
             if let old { Task { await Self.publish(old,end:true) } }
             return
         }
-        let rate = rows.reduce(0.0) { $0 + (lib.meters[$1.id]?.rate ?? 0) }
-        let total = rows.allSatisfy { $0.total > 0 } ? rows.reduce(Int64(0)) { $0 + $1.total } : -1
-        let done = rows.reduce(Int64(0)) { $0 + $1.received }
+        let rate = rows.reduce(0.0) { $0 + Double(lib.rate($1)) }
+        var status = tr(first.state)
+        if !lib.permitted { status = tr("等待网络") }
+        else if first.phase == .running && first.manifest?.metadata == true { status = tr("resolving") }
+        else if lib.snapshots[first.attempt]?.state == 1 { status = tr("checking") }
+        let total = rows.allSatisfy { $0.total > 0 } ? rows.reduce(Int64(0)) { $0 + min(Int64.max-$0,$1.total) } : -1
+        let done = rows.reduce(Int64(0)) { $0 + min(Int64.max-$0,max(0,$1.received)) }
         let state = NagiAttributes.ContentState(name:defaults.bool(forKey:"showName") ? first.name : "Nagi",
             count:rows.count,progress:total > 0 ? min(1,Double(done)/Double(total)) : nil,
             rate:Metrics.size(Int64(rate)) + "/s",sizes:Metrics.size(done) + " / " + Metrics.size(total),
-            eta:Metrics.duration(Metrics.eta(done,total,rate)),status:tr(first.phase.rawValue),island:defaults.bool(forKey:"island"))
+            eta:Metrics.duration(Metrics.eta(done,total,rate)),status:status,island:defaults.bool(forKey:"island"),
+            taskID:rows.count == 1 ? first.id.uuidString : nil,paused:first.phase == .paused)
         let content = ActivityContent(state:state,staleDate:Date().addingTimeInterval(60))
         if let old { Task { await Self.publish(old,state,end:false) } }
         else if !active.isEmpty && UIApplication.shared.applicationState == .active {

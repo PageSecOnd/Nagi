@@ -30,8 +30,7 @@ struct BackgroundSettings: View {
             Toggle("failureNotify",isOn:$failure).onChange(of:failure) { _,on in
                 if on { Task { failure = (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) == true } }
             }
-            Toggle("cellular",isOn:$library.policy.cellular)
-            Toggle("lowData",isOn:$library.policy.constrained)
+            Button("恢复默认值") { continued = false;power = false;live = false;island = false;showName = false;failure = false;library.notifications = false }
         }.navigationTitle("backgroundSettings")
         .onDisappear { Continuation.shared.refresh(library,force:true) }
     }

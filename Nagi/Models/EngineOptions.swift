@@ -41,7 +41,7 @@ struct AriaOptions: Codable, Sendable, Equatable {
         value.retries = min(100, max(0, retries))
         value.waitSeconds = min(600, max(0, waitSeconds))
         let text = agent.trimmingCharacters(in: .whitespaces)
-        value.taskLimit = min(1048576,max(0,taskLimit ?? 0))
+        if let taskLimit { value.taskLimit = min(1048576,max(0,taskLimit)) }
         if !Privacy.allowed(headers ?? "") { value.headers = nil }
         value.agent = !text.isEmpty && text.utf8.count <= 256 && text.utf8.allSatisfy { (32...126).contains($0) }
             ? text : Self.defaultAgent

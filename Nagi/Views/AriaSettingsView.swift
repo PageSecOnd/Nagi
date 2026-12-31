@@ -21,12 +21,11 @@ struct AriaSettingsView: View {
         Form {
             Section {
                 LabeledContent("kernel", value: Aria2DownloadEngine.version)
-                Stepper(value: $library.limit, in: 1...8) {
-                    LabeledContent("concurrency", value: String(library.limit))
-                }
+                Button("恢复 HTTP 默认值") { draft = AriaOptions().validated }
             } footer: { Text("sharedLimit") }
             Section("segments") {
                 counts("connections", $draft.connections)
+                Text("限制同一服务器的并发连接。最小分段越大，小文件越不容易并行下载。仅新任务生效。").font(.caption)
                 counts("splits", $draft.splits)
                 field("minMiB", $draft.minMiB)
             }

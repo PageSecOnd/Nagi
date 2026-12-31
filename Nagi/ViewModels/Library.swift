@@ -573,26 +573,35 @@ final class Library {
     func refresh() {
         do {
             files = try Files.list()
-            let paths = Set(files.map { "Downloads/" + $0.lastPathComponent })
+
             for item in items where item.phase == .completed {
-                if let path = item.relativePath, !paths.contains(path) { item.relativePath = nil }
+                if let url = item.local, !FileManager.default.fileExists(atPath:url.path) { item.relativePath = nil }
             }
             save()
         } catch { message = error.localizedDescription }
     }
 
-    func rename(_ file: URL, to name: String) {
-        do {
-            let clean = Files.clean(name)
-            guard file.lastPathComponent != clean else { return }
-            let target = Files.available(clean)
-            try FileManager.default.moveItem(at: file, to: target)
-            for item in items where item.relativePath == "Downloads/" + file.lastPathComponent {
-                item.name = target.lastPathComponent
-                item.relativePath = "Downloads/" + item.name
-            }
-            refresh()
-        } catch { message = error.localizedDescription }
+    func relocate(_ file:URL,into folder:URL,name:String) throws {
+        let root = Files.directory.resolvingSymlinksInPath().standardizedFileURL.path
+        let fm = FileManager.default
+        let old = file.standardizedFileURL.path
+        let parent = folder.resolvingSymlinksInPath().standardizedFileURL.path
+        guard file.resolvingSymlinksInPath().path.hasPrefix(root+"/"),
+              parent == root || parent.hasPrefix(root+"/"), parent != old, !parent.hasPrefix(old+"/")
+        else { throw CocoaError(.fileWriteNoPermission) }
+        if old == folder.appendingPathComponent(Files.clean(name)).path { return }
+        let target = Files.available(name,in:folder)
+        try fm.moveItem(at:file,to:target)
+        for item in items where item.phase == .completed {
+            guard let path = item.local?.standardizedFileURL.path, path == old || path.hasPrefix(old+"/") else { continue }
+            item.relativePath = "Downloads/" + String(target.path.dropFirst(Files.directory.path.count+1)) + String(path.dropFirst(old.count))
+            if path == old { item.name = target.lastPathComponent }
+        }
+        refresh()
+    }
+    func rename(_ file:URL,to name:String) {
+        do { try relocate(file,into:file.deletingLastPathComponent(),name:name) }
+        catch { message = error.localizedDescription }
     }
 
     func deleteFile(_ file: URL) {

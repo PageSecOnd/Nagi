@@ -35,7 +35,7 @@ struct TorrentView: View {
                     if let date = torrent.date { Text(date,style:.date) }
                     ForEach(torrent.trackers.flatMap { $0 },id:\.self) { Text(URL(string:$0)?.host ?? "—") }
                 } header: { Text("aria2 · BitTorrent v1") }
-                NavigationLink("diagnostics") { Diagnostics(item:item,torrent:torrent) }
+                NavigationLink("diagnostics") { Diagnostics(item:item,torrent:torrent) }.onAppear { library.inspect(item.attempt,true) }
                 if choosing {
                     Picker("seedPolicy",selection:$torrent.seed) {
                         Text("defaultPolicy").tag(String?.none)

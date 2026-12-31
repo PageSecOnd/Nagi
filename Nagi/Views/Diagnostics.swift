@@ -46,7 +46,12 @@ struct Diagnostics: View {
             case "Pieces":
                 Toggle("availability",isOn:$availability)
                 let maps = availability ? peers.map(\.bits).filter { !$0.isEmpty } : [snapshot?.bits ?? []]
-                PieceGrid(maps:maps,count:torrent.count,inflight:availability ? [] : snapshot?.inflight ?? [])
+                if !availability,let map = PieceMap(torrent.total,Int64(torrent.piece),torrent.count,maps.first ?? []) {
+                    SegmentPanel(map:map,parts:[],paused:item.phase == .paused,live:snapshot?.inflight ?? [])
+                } else {
+                    PieceGrid(maps:maps,count:torrent.count,inflight:availability ? [] : snapshot?.inflight ?? [])
+                    Text("颜色越深，可用比例越高。大种子按区域采样。").font(.caption)
+                }
                 Text("\(maps.first?.reduce(0) { $0 + $1.nonzeroBitCount } ?? 0) / \(torrent.count)").opacity(availability || maps.first?.isEmpty != false ? 0 : 1)
             case "stats": stats
             case "network":
@@ -74,7 +79,9 @@ struct Diagnostics: View {
                     LabeledContent("Seeder / Peers",value:"\(peers.filter(\.seed).count) / \(peers.count)")
                 }
             }
-        }.navigationTitle(tr(tab))
+        }.listStyle(.insetGrouped).navigationTitle(tr(tab))
+        .onAppear { library.inspect(item.attempt,true) }
+        .onDisappear { library.inspect(item.attempt,false) }
     }
     @ViewBuilder var peerList: some View {
         TextField("IP · Client · Country",text:$query)
@@ -90,6 +97,9 @@ struct Diagnostics: View {
             } label: {
                 VStack(alignment:.leading,spacing:5) {
                     Text(p.country + " · " + p.client).font(.headline)
+                    if p.seed { Label("Seeder",systemImage:"arrow.up.circle.fill").foregroundStyle(.teal) }
+                    if !p.geo[1].isEmpty { Text(p.geo[1]).font(.caption) }
+                    if torrent.total > 0 { Text(Sea.percent(Double(p.completed)/Double(torrent.total))).font(.caption) }
                     if !library.policy.mask { Text(p.endpoint).font(.caption.monospaced()) }
                     Text("↓ " + Metrics.size(p.down) + "/s   ↑ " + Metrics.size(p.up) + "/s")
                     if torrent.total > 0 { ProgressView(value:Double(p.completed)/Double(torrent.total)) }
@@ -124,7 +134,10 @@ struct Diagnostics: View {
                     if torrent.disabled.contains(s) { Text("disabled") }
                     else if let a = snapshot?.trackers[s], a.count == 10 {
                         let title = tr(["unknown","announcing","working","failed"][a[0]])
-                        Text("\(title) · ✓ \(a[1]) × \(a[2])")
+                        Label("\(title) · ✓ \(a[1]) × \(a[2])",systemImage:a[0] == 2 ? "checkmark.circle" : a[0] == 3 ? "exclamationmark.triangle" : "clock")
+                        if a[0] == 2 && a[5] > 0 {
+                            LabeledContent("预计下次汇报",value:Date(timeIntervalSince1970:Double(a[3])+Double(a[5])).formatted(date:.omitted,time:.standard))
+                        }
                         if a[3] > 0 { Text(Date(timeIntervalSince1970:Double(a[3])),style:.time) }
                         if a[4] >= 0 { Text("\(a[4]) ms") }
                         if a[5] > 0 { Text("Interval \(a[5]) s · Min \(a[6]) s") }

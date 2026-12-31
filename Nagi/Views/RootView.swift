@@ -3,12 +3,12 @@ import UniformTypeIdentifiers
 import QuickLook
 
 enum Page: String, CaseIterable, Identifiable {
-    case transfers, completed, files, settings
+    case transfers, stats, files, settings
     var id: Self { self }
     var icon: String {
         switch self {
         case .transfers: "arrow.down.circle"
-        case .completed: "checkmark.circle"
+        case .stats: "chart.xyaxis.line"
         case .files: "folder"
         case .settings: "gearshape"
         }
@@ -27,6 +27,13 @@ struct RootView: View {
     @State private var adding = false
     @State private var preview: URL?
 
+    @Environment(\.horizontalSizeClass) var size
+    @Environment(\.colorSchemeContrast) var contrast
+    @AppStorage("accent") var accent = 0
+    @AppStorage("theme") var theme = 0
+    @State var desk = Desk()
+    @State var width:CGFloat = 0
+    var wide:Bool { size == .regular && width >= 740 }
     var body: some View {
         Group {
             if library.loading {
@@ -37,14 +44,20 @@ struct RootView: View {
                 } description: { Text(problem) } actions: {
                     Button("retry") { Task { await library.restore() } }
                 }
-            } else if UIDevice.current.userInterfaceIdiom == .pad {
+            } else if wide && selected == .transfers {
                 NavigationSplitView {
-                    List(Page.allCases, selection: Binding<Page?>(
-                        get: { selected }, set: { if let page = $0 { selected = page } }
-                    )) { page in
-                        NavigationLink(value: page) { Label(tr(page.rawValue), systemImage: page.icon) }
-                    }.navigationTitle("Nagi")
-                } detail: { detail(selected) }
+                    sidebar.navigationSplitViewColumnWidth(min:180,ideal:210,max:280)
+                } content: {
+                    detail(.transfers).navigationSplitViewColumnWidth(min:285,ideal:390,max:850)
+                } detail: {
+                    NavigationStack {
+                        if let item = library.items.first(where:{$0.id == desk.selected}) {
+                            Inspector(item:item,preview:$preview).id(item.id)
+                        } else { ContentUnavailableView("选择传输任务",systemImage:"sidebar.right") }
+                    }
+                }.navigationSplitViewStyle(.balanced)
+            } else if wide {
+                NavigationSplitView { sidebar } detail: { NavigationStack { detail(selected) } }
             } else {
                 TabView(selection: $selected) {
                     ForEach(Page.allCases) { page in
@@ -55,6 +68,18 @@ struct RootView: View {
                 }
             }
         }
+        .onGeometryChange(for:CGFloat.self) { $0.size.width } action: { width = $0 }
+        .environment(desk)
+        .tint(contrast == .increased ? Color.blue : Sea.accents.indices.contains(accent) ? Sea.accents[accent] : .blue)
+        .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
+        .background {
+            Button("settings") { selected = .settings }.keyboardShortcut(",",modifiers:.command).hidden()
+        }
+        .onChange(of:wide) { _,v in desk.split = v }
+        .onChange(of:desk.add) { adding = true }
+        .onChange(of:desk.importFile) { importing = true }
+        .onChange(of:desk.stats) { selected = .stats }
+        .sensoryFeedback(.error,trigger:library.message) { _,v in v != nil }
         .quickLookPreview($preview)
         .onOpenURL { url in
             if library.loading { pendingOpen = url } else { open(url) }
@@ -80,9 +105,10 @@ struct RootView: View {
         .sheet(item: $imported) { item in
             if let torrent = item.manifest { TorrentView(item:item,torrent:torrent) }
         }
-        .sheet(isPresented: $adding) { AddView(choice: library.engineChoice) { url, choice in
+        .sheet(isPresented: $adding) { AddView(choice:library.engineChoice,draft:library.options) { url,choice,settings in
             selected = .transfers
-            library.add(url, choice: choice)
+            desk.reset()
+            library.add(url,choice:choice,settings:settings)
         } }
         .alert("problem", isPresented: Binding(get: { library.message != nil },
                                              set: { if !$0 { library.message = nil } })) {
@@ -93,6 +119,28 @@ struct RootView: View {
             if phase == .background { library.save() }
         }
         .sensoryFeedback(.success, trigger: library.items.count) { old, new in new > old }
+    }
+
+    var sidebar:some View {
+        List {
+            Section("transfers") {
+                ForEach(Desk.phases + ["Web","BT"],id:\.self) { key in
+                    Button {
+                        desk.reset()
+                        if key == "Web" || key == "BT" { desk.kind = key } else { desk.phase = key }
+                        selected = .transfers
+                    } label: {
+                        Label(tr(key),systemImage:Desk.icons[key] ?? "tray")
+                            .foregroundStyle(selected == .transfers && (desk.kind == "全部" ? desk.phase : desk.kind) == key ? Color.accentColor : .primary)
+                    }.badge(library.items.filter { $0.matches(key) }.count)
+                }
+            }
+            Section {
+                ForEach(Page.allCases.filter { $0 != .transfers }) { p in
+                    Button(tr(p.rawValue),systemImage:p.icon) { selected = p }
+                }
+            }
+        }.listStyle(.sidebar).navigationTitle("Nagi")
     }
 
     private func open(_ url: URL) {
@@ -112,8 +160,8 @@ struct RootView: View {
     private func detail(_ page: Page) -> some View {
         Group {
             switch page {
-            case .transfers, .completed:
-                TaskList(completed: page == .completed, preview: $preview)
+            case .transfers: TaskList(preview:$preview)
+            case .stats: Statistics()
             case .files: FileList(preview: $preview)
             case .settings: SettingsView()
             }
@@ -128,76 +176,9 @@ struct RootView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("add", systemImage: "plus") { adding = true }
-                        .accessibilityIdentifier("addDownload")
+                        .keyboardShortcut("n",modifiers:.command).accessibilityIdentifier("addDownload")
                 }
             }
-        }
-    }
-}
-
-struct AddView: View {
-    @State var choice: EngineChoice
-    var link: URL? { Links.parse(input) ?? Torrent.magnet(input.trimmingCharacters(in:.whitespacesAndNewlines)) }
-    let submit: (URL, EngineChoice) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var input = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("linkHint", text: $input, axis: .vertical)
-                        .lineLimit(2...6).focused($focused)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.URL).accessibilityIdentifier("linkField")
-                    PasteButton(payloadType: String.self) { strings in input = strings.first ?? "" }
-                } footer: {
-                    if !input.isEmpty && link == nil { Text("invalid").foregroundStyle(.red) }
-                    else if Links.parse(input)?.scheme?.lowercased() == "http" { Text("insecure") }
-                    else { Text("privacy") }
-                }
-                Section {
-                    EnginePicker(selection: $choice)
-                } footer: { Text("autoHint") }
-                Button {
-                    if let url = link { submit(url, choice); dismiss() }
-                } label: { Label("start", systemImage: "arrow.down").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glassProminent).disabled(link == nil)
-                    .listRowBackground(Color.clear).accessibilityIdentifier("startDownload")
-            }
-            .navigationTitle("add").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("close") { dismiss() } } }
-            .onAppear { focused = true }
-        }
-        .presentationDetents([.large])
-    }
-}
-
-struct SettingsView: View {
-    @Environment(Library.self) private var library
-    var body: some View {
-        @Bindable var library = library
-        Form {
-            Section {
-                EnginePicker(selection: $library.engineChoice)
-                NavigationLink("backgroundSettings") { BackgroundSettings() }
-                NavigationLink("p2p") { P2PSettings() }
-                NavigationLink("ariaSettings") { AriaSettingsView() }
-            } footer: { Text("autoHint") }
-            Section {
-                Stepper(value: $library.limit, in: 1...8) {
-                    LabeledContent("concurrency", value: String(library.limit))
-                }
-                Toggle("notify", isOn: Binding(get: { library.notifications }, set: { value in
-                    if value { Task { await library.allowNotifications() } }
-                    else { library.notifications = false }
-                }))
-            } footer: { Text("background") }
-            Section {
-                LabeledContent("folder", value: "Documents/Downloads")
-                LabeledContent("version", value: "0.2.0")
-            } footer: { Text("privacy") }
         }
     }
 }

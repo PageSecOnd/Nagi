@@ -50,7 +50,6 @@ struct P2PSettings: View {
     var body: some View {
         @Bindable var library = library
         Form {
-            NavigationLink("trackers") { TrackerEditor(list:$library.policy.trackers) }
             NavigationLink("GeoIP") { GeoSettings() }
             Section {
                 Toggle("DHT IPv4",isOn:$library.policy.dht4)
@@ -71,12 +70,15 @@ struct P2PSettings: View {
                 Stepper(tr("ratio") + " × \(library.policy.ratio)",value:$library.policy.ratio,in:1...20)
                 Stepper("\(library.policy.minutes) min",value:$library.policy.minutes,in:5...1440,step:5)
             } footer: { Text("uploadHint") }
-            Section {
-                Toggle("cellular",isOn:$library.policy.cellular)
-                Toggle("cellSeed",isOn:$library.policy.cellularSeed)
-                Toggle("lowData",isOn:$library.policy.constrained)
-                Toggle("awake",isOn:$library.policy.awake)
-                LabeledContent("network",value:library.wifi ? "Wi-Fi" : library.cellular ? tr("cellular") : "—")
+            Text("分享率为上传量与下载量之比。DHT 更改在下一次内核会话生效。")
+            Button("恢复 BT 默认值") {
+                var policy = Policy()
+                policy.trackers = library.policy.trackers
+                policy.cellular = library.policy.cellular
+                policy.cellularSeed = library.policy.cellularSeed
+                policy.constrained = library.policy.constrained
+                policy.awake = library.policy.awake
+                library.policy = policy
             }
         }.navigationTitle("p2p")
     }

@@ -49,11 +49,6 @@ enum Geo {
         }.value
     }
 }
-func unhex(_ s: String) -> [UInt8] {
-    let digits = Array(s.utf8)
-    func n(_ a: UInt8) -> UInt8 { a <= 57 ? a &- 48 : (a | 32) &- 87 }
-    return stride(from:0,to:digits.count-1,by:2).map { (n(digits[$0]) << 4) | n(digits[$0+1]) }
-}
 struct PeerInfo: Identifiable, Sendable {
     let ip, port, raw, flags: String
     let down, up, received, sent, completed: Int64
