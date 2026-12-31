@@ -89,7 +89,7 @@ struct Transaction:Codable,Sendable,Identifiable {
     init(_ m:URLSessionTaskTransactionMetrics) {
         host = Privacy.origin(m.request.url)
         ip = m.remoteAddress ?? ""
-        port = m.remotePort?.stringValue ?? ""
+        port = m.remotePort.map { String($0) } ?? ""
         method = m.request.httpMethod ?? ""
         version = m.networkProtocolName ?? ""
         if let r = m.response as? HTTPURLResponse {
